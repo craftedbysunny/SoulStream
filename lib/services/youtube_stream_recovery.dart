@@ -101,7 +101,9 @@ class YouTubeStreamRecovery {
         _blockedUntil[videoId] = DateTime.now().add(cooldown);
       }
       return result;
-    }).whenComplete(() => _inFlight.remove(videoId));
+    }).whenComplete(() {
+      _inFlight.remove(videoId);
+    });
 
     _inFlight[videoId] = future;
     return future;

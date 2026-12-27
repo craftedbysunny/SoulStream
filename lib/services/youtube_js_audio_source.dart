@@ -18,7 +18,7 @@ class YouTubeJsAudioSource {
   YouTubeJsAudioSource(
     this.base, {
     http.Client? client,
-    this.safety = const Duration(seconds: 45),
+    this.safety = const Duration(minutes: 10),
     this.maximumEntries = 24,
   }) : _client = client ?? http.Client();
 
@@ -57,9 +57,16 @@ class YouTubeJsAudioSource {
   Future<_Resolved?> _lookup(String videoId, bool lowQuality) {
     if (!configured || !_videoId.hasMatch(videoId)) return Future.value();
     final key = (videoId, lowQuality);
+    final now = DateTime.now();
     final cached = _cache[key];
-    if (cached != null && cached.expires.isAfter(DateTime.now())) return cached.result;
+    if (cached != null && cached.expires.isAfter(now)) {
+      // Touch for LRU ordering.
+      _cache.remove(key);
+      _cache[key] = cached;
+      return cached.result;
+    }
     _cache.remove(key);
+    _evictStale(now);
     if (_cache.length >= maximumEntries) _cache.remove(_cache.keys.first);
 
     final result = _request(videoId, lowQuality).then<_Resolved?>((resolved) {
@@ -118,8 +125,14 @@ class YouTubeJsAudioSource {
         bitDepth: null,
         sampleRate: null,
       ),
-      ttl: ttl > safety ? ttl - safety : const Duration(seconds: 30),
+      ttl: ttl > safety
+          ? ttl - safety
+          : (ttl > const Duration(seconds: 30) ? ttl ~/ 2 : const Duration(seconds: 30)),
     );
+  }
+
+  void _evictStale(DateTime now) {
+    _cache.removeWhere((_, entry) => !entry.expires.isAfter(now));
   }
 
   static String? _codec(String mimeType) => switch (mimeType) {
