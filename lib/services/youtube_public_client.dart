@@ -94,6 +94,8 @@ typedef _AudioCacheEntry = ({DateTime created, Future<ResolvedAudio> result});
 
 final _directAudio = <(String, bool), _AudioCacheEntry>{};
 final _catalogAudio = <(String, bool), _AudioCacheEntry>{};
+final _catalogHttpClient = http.Client();
+Future<void>? _visitorRefresh;
 
 void forgetYouTubeFormat(String videoId, {required bool lowQuality}) {
   _directAudio.remove((videoId, lowQuality));
@@ -110,10 +112,14 @@ Future<ResolvedAudio> _cachedAudio(
   final now = DateTime.now();
   final cached = cache[key];
   if (cached != null &&
-      now.difference(cached.created) < const Duration(minutes: 3)) {
+      now.difference(cached.created) < const Duration(minutes: 25)) {
+    // Touch for LRU ordering.
+    cache.remove(key);
+    cache[key] = cached;
     return cached.result;
   }
-  if (cache.length >= 16) cache.remove(cache.keys.first);
+  cache.remove(key);
+  if (cache.length >= 64) cache.remove(cache.keys.first);
   final result = resolve();
   cache[key] = (created: now, result: result);
   unawaited(result.then<void>((_) {}, onError: (Object _) {
@@ -192,7 +198,7 @@ Future<ResolvedAudio> _resolveDirectAudio(String videoId,
 
 Future<http.Response> _readPlaylist(http.Client client, Uri uri) async {
   Future<http.Response> request() =>
-      client.get(uri).timeout(const Duration(seconds: 8));
+      client.get(uri).timeout(const Duration(seconds: 5));
   try {
     return await request();
   } on TimeoutException {
@@ -215,8 +221,8 @@ Future<ResolvedAudio> _fetchCatalogAudio(String videoId,
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 '
       '(KHTML, like Gecko) Version/26.0 Safari/605.1.15';
   const playerHost = 'www.youtube.com';
-  final client = http.Client();
-  try {
+  final client = _catalogHttpClient;
+  {
     Future<Map<String, dynamic>> requestPlayer(String? visitor) async {
       final response = await client
           .post(
@@ -248,24 +254,31 @@ Future<ResolvedAudio> _fetchCatalogAudio(String videoId,
               'videoId': videoId,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) {
         throw StateError('YouTube player returned HTTP ${response.statusCode}');
       }
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
 
-    Future<void> refreshVisitor() async {
-      try {
-        await browseYouTubeMusic('FEmusic_home');
-      } catch (_) {}
-      if (_catalogVisitor == null) {
+    Future<void> refreshVisitor() {
+      final running = _visitorRefresh;
+      if (running != null) return running;
+      final future = () async {
         try {
-          await searchYouTubeMusic(videoId);
-        } catch (_) {
-          // A saved song can still be opened before the catalog is available.
+          await browseYouTubeMusic('FEmusic_home');
+        } catch (_) {}
+        if (_catalogVisitor == null) {
+          try {
+            await searchYouTubeMusic(videoId);
+          } catch (_) {
+            // A saved song can still be opened before the catalog is available.
+          }
         }
-      }
+      }()
+          .whenComplete(() => _visitorRefresh = null);
+      _visitorRefresh = future;
+      return future;
     }
 
     if (_catalogVisitor == null) {
@@ -355,17 +368,8 @@ Future<ResolvedAudio> _fetchCatalogAudio(String videoId,
           if (a.preferred != b.preferred) return a.preferred ? -1 : 1;
           return (b.audio.bitrate ?? 0).compareTo(a.audio.bitrate ?? 0);
         });
-        for (final candidate in candidates) {
-          try {
-            final media = await _readPlaylist(client, candidate.audio.uri);
-            if (media.statusCode == 200 && media.body.contains('#EXTINF:')) {
-              return candidate.audio;
-            }
-          } on TimeoutException {
-            continue;
-          } on http.ClientException {
-            continue;
-          }
+        if (candidates.isNotEmpty) {
+          return candidates.first.audio;
         }
       }
     }
@@ -400,7 +404,5 @@ Future<ResolvedAudio> _fetchCatalogAudio(String videoId,
       }
     }
     throw StateError('YouTube did not provide a reachable audio format');
-  } finally {
-    client.close();
   }
 }
