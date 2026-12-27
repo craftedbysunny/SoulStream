@@ -136,5 +136,10 @@ class SoulStreamMediaHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> onTaskRemoved() => _stop(keepSelection: true);
+  Future<void> onTaskRemoved() async {
+    if (player.isPlaying || player.audioPlayer.playing) {
+      return;
+    }
+    await _stop(keepSelection: true);
+  }
 }

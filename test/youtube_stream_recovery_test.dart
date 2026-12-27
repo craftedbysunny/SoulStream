@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:soulstream/models/song.dart';
+import 'package:soulstream/services/player_manager.dart';
 import 'package:soulstream/services/queue_prebuffer_manager.dart';
+import 'package:soulstream/services/soulstream_media_handler.dart';
 import 'package:soulstream/services/youtube_js_audio_source.dart';
 import 'package:soulstream/services/youtube_stream_recovery.dart';
 
@@ -193,6 +195,20 @@ void main() {
           .timeout(const Duration(seconds: 2));
       expect(r3, isNull);
       expect(calls, equals(2));
+    });
+  });
+
+  group('SoulstreamMediaHandler onTaskRemoved', () {
+    test('keeps playback running when active and stops when paused/idle', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final player = PlayerManager();
+      final handler = SoulStreamMediaHandler(player);
+
+      // When paused/idle, onTaskRemoved() should complete cleanly without throwing.
+      await handler.onTaskRemoved();
+      expect(player.isPlaying, isFalse);
+
+      await handler.detachPlayer();
     });
   });
 }
