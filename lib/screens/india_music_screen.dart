@@ -1,4 +1,5 @@
 import '../widgets/solstice_integration.dart';
+import '../first_ferry/first_ferry_scene.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -1374,10 +1375,11 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
           );
           final weather = LakeWeather.forReport(report);
           final ordinaryPalette = HomeLakePalette.fromScene(sky, weather);
-          final palette = solsticeActiveOf(context)
-              ? HomeLakePalette(const Color(0xff1d353e), const Color(0xff1d353e),
-                  ordinaryPalette.feed, ordinaryPalette.surface)
-              : ordinaryPalette;
+          final palette = FerryScope.of(context)?.homePalette ??
+              (solsticeActiveOf(context)
+                  ? HomeLakePalette(const Color(0xff1d353e), const Color(0xff1d353e),
+                      ordinaryPalette.feed, ordinaryPalette.surface)
+                  : ordinaryPalette);
           Widget section(Widget child) => HomeLakeSection(palette: palette, child: child);
           return SoulRefreshWrapper(
             storySubject: 'your Home mix',

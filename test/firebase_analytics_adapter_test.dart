@@ -9,6 +9,7 @@ import 'package:soulstream/services/firebase_analytics_adapter.dart';
 
 class FakeBackend implements AnalyticsBackend {
   final calls = <String>[];
+  final eventFields = <Map<String, Object>>[];
   @override
   Future<void> collectionEnabled(bool enabled) async => calls.add('collection:$enabled');
   @override
@@ -16,7 +17,10 @@ class FakeBackend implements AnalyticsBackend {
   @override
   Future<void> resetLocalData() async => calls.add('reset');
   @override
-  Future<void> log(String name, Map<String, Object> fields) async => calls.add('event:$name');
+  Future<void> log(String name, Map<String, Object> fields) async {
+    calls.add('event:$name');
+    eventFields.add(fields);
+  }
 }
 
 void main() {
@@ -50,6 +54,11 @@ void main() {
     events.feature(AnalyticsFeature.home, AnalyticsAction.open);
     await Future<void>.delayed(Duration.zero);
     expect(backend.calls.last, 'event:feature_activity');
+    events.sessionStart(firstConsentedOpen: false, daysSinceFirstConsentedOpen: 0);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.calls.last, 'event:diagnostic_failure');
+    expect(backend.eventFields.last, {'area': 'playback'});
     await consent.setDecision(false);
     await adapter.settleForTesting();
     expect(adapter.active, false);
@@ -57,6 +66,7 @@ void main() {
     expect(backend.calls, containsAllInOrder(['collection:false', 'analytics:false', 'reset', 'collection:false']));
     final count = backend.calls.where((c) => c.startsWith('event:')).length;
     events.feature(AnalyticsFeature.home, AnalyticsAction.open);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.download);
     await Future<void>.delayed(Duration.zero);
     expect(backend.calls.where((c) => c.startsWith('event:')).length, count);
     await adapter.stop();

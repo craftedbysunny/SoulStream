@@ -25,15 +25,56 @@ def isSoulmateTest = System.getenv("SOULSTREAM_SOULMATE_TEST") == "true"
 def isPrivateTestBuild = System.getenv("SOULSTREAM_PRIVATE_TEST_BUILD") == "true"
 def isSolsticePreview = System.getenv("SOULSTREAM_SOLSTICE_PREVIEW") == "true"
 def isOfficialRelease = System.getenv("SOULSTREAM_OFFICIAL_RELEASE") == "true"
+// A production package must make its Analytics transport choice explicit.
+// Use one source of truth for native Firebase resource IDs and Dart options.
+def analyticsDefine = { String name ->
+    def matches = decodedDartDefines.findAll { it.startsWith(name + "=") }
+    if (matches.size() > 1) {
+        throw new GradleException("Duplicate Analytics build define: " + name)
+    }
+    matches.isEmpty() ? null : matches[0].substring(name.length() + 1)
+}
+def officialAnalyticsMode = analyticsDefine("SOULSTREAM_OFFICIAL_ANALYTICS")
+if (isOfficialRelease && !(officialAnalyticsMode in ["true", "false"])) {
+    throw new GradleException("Official release requires an explicit Analytics mode")
+}
+if (officialAnalyticsMode == "true" && !isOfficialRelease) {
+    throw new GradleException("Official Analytics cannot be configured in a nonofficial build")
+}
+if (releaseKeystorePath && !isPreview && !isOfficialRelease) {
+    throw new GradleException("Signed production package requires explicit official release configuration")
+}
+def nativeAnalyticsResources = [:]
+if (officialAnalyticsMode == "true") {
+    def analyticsProject = analyticsDefine("SOULSTREAM_FIREBASE_PROJECT_ID")
+    def approvedProject = analyticsDefine("SOULSTREAM_ANALYTICS_APPROVED_PROJECT_ID")
+    def analyticsSender = analyticsDefine("SOULSTREAM_FIREBASE_MESSAGING_SENDER_ID")
+    def analyticsApp = analyticsDefine("SOULSTREAM_FIREBASE_APP_ID")
+    def analyticsKey = analyticsDefine("SOULSTREAM_FIREBASE_API_KEY")
+    if (!analyticsProject || !(analyticsProject ==~ /[a-z0-9-]{6,40}/) ||
+        analyticsProject != approvedProject ||
+        !analyticsSender || !(analyticsSender ==~ /[0-9]+/) ||
+        !analyticsApp || !(analyticsApp ==~ /1:${analyticsSender}:android:[a-f0-9]+/) ||
+        !analyticsKey || !(analyticsKey ==~ /[A-Za-z0-9_-]{20,128}/)) {
+        throw new GradleException("Official Analytics native configuration missing or invalid")
+    }
+    nativeAnalyticsResources = [
+        google_app_id: analyticsApp,
+        project_id: analyticsProject,
+        google_api_key: analyticsKey,
+        gcm_defaultSenderId: analyticsSender,
+    ]
+}
 def forbiddenOfficialDartDefines = ["SOULSTREAM_PREVIEW=true", "SOULSTREAM_PRIVATE_TEST_BUILD=true",
     "SOULSTREAM_PRIVATE_INLINE_PRIMARY_LYRIC_REVIEW=true", "SOULSTREAM_SOLSTICE_PREVIEW=true",
-    "SOULSTREAM_SOULMATE_TEST=true", "SOULSTREAM_ANALYTICS_PREVIEW=true"]
+    "SOULSTREAM_SOULMATE_TEST=true", "SOULSTREAM_ANALYTICS_PREVIEW=true",
+    "SOULSTREAM_FIRST_FERRY_PREVIEW=true"]
 if (isOfficialRelease && (!decodedDartDefines.contains("SOULSTREAM_OFFICIAL_RELEASE=true") ||
     decodedDartDefines.any { it in forbiddenOfficialDartDefines })) {
     throw new GradleException("Official release requires explicit Dart production flag and no private attribution or preview defines")
 }
-if (isOfficialRelease && (isPreview || isPrivateTestBuild || isSoulmateTest || isAnalyticsPreview || isSolsticePreview || !releaseKeystorePath || project.findProperty("soulstreamLocalAdmin") == "true")) {
-    throw new GradleException("Official release requires permanent signing and no preview or admin flags")
+if (isOfficialRelease && (isPreview || isPrivateTestBuild || isSoulmateTest || isAnalyticsPreview || isSolsticePreview || !releaseKeystorePath)) {
+    throw new GradleException("Official release requires permanent signing and no preview flags")
 }
 if (isSoulmateTest && (!isPrivateTestBuild || !isPreview || !isAnalyticsPreview)) {
     throw new GradleException("Soulmate phone test requires the isolated private Analytics Preview package")
@@ -76,8 +117,6 @@ android {
         versionName = flutter.versionName
         multiDexEnabled true
         buildConfigField "boolean", "OFFICIAL_RELEASE_ENABLED", isOfficialRelease.toString()
-        buildConfigField "boolean", "LOCAL_ADMIN_ENABLED",
-            (project.findProperty("soulstreamLocalAdmin") == "true").toString()
     }
 
     if (isAnalyticsPreview || isSoulmateTest) {
@@ -115,6 +154,12 @@ android {
             shrinkResources false
         }
         release {
+            // Firebase Analytics uses native google_app_id for reliable event
+            // attribution. Generate it together with the matching options;
+            // do not restore FirebaseInitProvider or change consent defaults.
+            nativeAnalyticsResources.each { name, value ->
+                resValue "string", name.toString(), value.toString()
+            }
             if (isAnalyticsPreview) {
                 applicationIdSuffix = ".preview.analytics"
                 manifestPlaceholders["soulstreamLabel"] = isSoulmateTest ? "SoulStream Private Test" : "SoulStream Analytics Preview"
@@ -126,6 +171,10 @@ android {
                 def attempt = System.getenv("GITHUB_RUN_ATTEMPT") ?: "1"
                 applicationIdSuffix = ".preview.b${flutter.versionCode}a${attempt}"
                 manifestPlaceholders["soulstreamLabel"] = "SoulStream Preview ${flutter.versionCode}".toString()
+            } else if (!isOfficialRelease) {
+                // A plain unsigned local release is not a published build.
+                // Preserve existing developer package compatibility but label it.
+                manifestPlaceholders["soulstreamLabel"] = "SoulStream Local Test"
             }
             minifyEnabled false
             shrinkResources false

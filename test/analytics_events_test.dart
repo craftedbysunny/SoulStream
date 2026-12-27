@@ -109,6 +109,86 @@ void main() {
     expect(sink.events.last.name, 'app_error_summary');
   });
 
+  test('diagnostic failures are typed, bounded and require consented sessions',
+      () async {
+    final sink = FakeAnalyticsSink();
+    var allowed = false;
+    final events = AnalyticsEvents(consentGranted: () => allowed, sink: sink);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+    events.sessionStart(firstConsentedOpen: true, daysSinceFirstConsentedOpen: 0);
+    await dispatch();
+    expect(sink.events, isEmpty);
+
+    allowed = true;
+    // Consent with no active session must not collect failure categories.
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.download);
+    events.sessionStart(firstConsentedOpen: true, daysSinceFirstConsentedOpen: 0);
+    events.setSessionDevice(AnalyticsDeviceInfo.platform(
+      brand: AnalyticsDeviceBrand.samsung,
+      modelNumber: 'SM-S911B', androidSdk: 34, appVersion: '1.0.329',
+    ));
+    for (var i = 0; i < 100; i++) {
+      events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+      events.diagnosticFailure(AnalyticsDiagnosticFailure.download);
+      events.diagnosticFailure(AnalyticsDiagnosticFailure.recommendations);
+      events.appError(AnalyticsErrorKind.framework);
+      events.appError(AnalyticsErrorKind.uncaughtPlatform);
+    }
+    await dispatch();
+    final failures = sink.events.where((event) => event.name == 'diagnostic_failure');
+    expect(failures.map((event) => event.fields['area']).toList(), [
+      'playback', 'download', 'recommendations', 'framework', 'uncaughtPlatform',
+    ]);
+    for (final failure in failures) {
+      expect(failure.fields, {
+        'area': failure.fields['area'],
+        'brand': 'samsung', 'model': 'SM-S911B',
+        'model_family': 'Galaxy S23', 'android_sdk': 34,
+        'app_version': '1.0.329',
+      });
+    }
+    events.sessionEnd(Duration.zero);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+    events.sessionStart(firstConsentedOpen: false, daysSinceFirstConsentedOpen: 0);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+    await dispatch();
+    expect(failures.length, 6);
+    expect(failures.last.fields, {'area': 'playback'});
+  });
+
+  test('diagnostic failure cannot expose unknown device model or version',
+      () async {
+    final sink = FakeAnalyticsSink();
+    final events = AnalyticsEvents(consentGranted: () => true, sink: sink);
+    events.sessionStart(firstConsentedOpen: false, daysSinceFirstConsentedOpen: 0);
+    events.setSessionDevice(AnalyticsDeviceInfo.platform(
+      brand: AnalyticsDeviceBrand.other, modelNumber: '123456789012345',
+      androidSdk: -1, appVersion: 'private@example.com',
+    ));
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.download);
+    await dispatch();
+    expect(sink.events.last.fields, {
+      'area': 'download', 'brand': 'other', 'model': 'other',
+      'model_family': 'other', 'app_version': 'unknown',
+    });
+  });
+
+  test('diagnostic failure from old consent generation is discarded', () async {
+    final sink = FakeAnalyticsSink();
+    var allowed = true;
+    final events = AnalyticsEvents(consentGranted: () => allowed, sink: sink);
+    events.sessionStart(firstConsentedOpen: false, daysSinceFirstConsentedOpen: 0);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.download);
+    allowed = false;
+    events.reset();
+    allowed = true;
+    events.sessionStart(firstConsentedOpen: false, daysSinceFirstConsentedOpen: 0);
+    events.diagnosticFailure(AnalyticsDiagnosticFailure.playback);
+    await dispatch();
+    expect(sink.events.where((event) => event.name == 'diagnostic_failure')
+        .map((event) => event.fields).toList(), [{'area': 'playback'}]);
+  });
+
   test('unknown model and invalid version are not leaked', () async {
     final sink = FakeAnalyticsSink();
     final analytics = AnalyticsEvents(consentGranted: () => true, sink: sink);
@@ -174,7 +254,7 @@ void main() {
     expect(sink.events.where((event) => event.fields.containsKey('model_family'))
         .map((event) => event.name), [
       'feature_activity', 'operation_timing', 'buffer_episode', 'crash_summary',
-      'app_error_summary',
+      'diagnostic_failure', 'app_error_summary',
     ]);
     for (final event in sink.events.where((event) => event.fields.containsKey('model_family'))) {
       expect(event.fields['model_family'], 'Galaxy S23');

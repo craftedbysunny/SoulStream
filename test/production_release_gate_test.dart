@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:soulstream/screens/local_admin_screen.dart';
+import 'package:soulstream/screens/local_diagnostics_screen.dart';
 import 'package:soulstream/services/lyrics_meaning.dart';
 import 'package:soulstream/services/lyrics_service.dart';
 import 'package:soulstream/widgets/lyrics_credit.dart';
@@ -17,24 +17,30 @@ void main() {
       expect(privatePrimaryLyricReview, isFalse);
     },
   );
-  testWidgets('official build cannot enter private device diagnostic tile', (
+  testWidgets('official local Diagnostics opens without device credentials', (
     tester,
   ) async {
     const channel = MethodChannel('com.soulstream.app/local_audio');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    var calls = 0;
-    messenger.setMockMethodCallHandler(channel, (_) async {
-      calls++;
-      return true; // even an unexpected affirmative platform reply is ignored
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return call.method == 'getListeningDevice' ? <String, dynamic>{} : null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: LocalAdminTile())),
+      const MaterialApp(home: Scaffold(body: LocalDiagnosticsTile())),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Diagnostics'), findsOneWidget);
     expect(find.text('Admin'), findsNothing);
-    expect(calls, 0);
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Diagnostics'), findsOneWidget);
+    expect(find.text('This installation'), findsOneWidget);
+    expect(calls, isNot(contains('isLocalAdminAvailable')));
+    expect(calls, isNot(contains('unlockLocalAdmin')));
     await tester.pumpWidget(const SizedBox());
   }, skip: !official);
   testWidgets('official translated result has full official graphic', (

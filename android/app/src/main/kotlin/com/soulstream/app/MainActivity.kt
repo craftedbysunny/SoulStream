@@ -2,14 +2,11 @@ package com.soulstream.app
 
 import com.soulstream.audio.SoulRenderers
 import android.Manifest
-import android.app.Activity
-import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.media.AudioAttributes
@@ -106,11 +103,9 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private val permissionRequestCode = 4109
-    private val adminCredentialRequestCode = 4110
     private val playbackPulseRequestCode = 4111
     private val hummingRequestCode = 4112
     private var pendingScanResult: MethodChannel.Result? = null
-    private var adminCredentialResult: MethodChannel.Result? = null
     private val updateDownloads by lazy { AppUpdateDownloads(this) }
     private val playbackPulse = PlaybackPulse()
     private var playbackPulsePermission: MethodChannel.Result? = null
@@ -512,9 +507,13 @@ class MainActivity : AudioServiceActivity() {
                     }
                     "getAppBuild" -> {
                         val info = packageManager.getPackageInfo(packageName, 0)
+                        val analyticsResource = if (BuildConfig.OFFICIAL_RELEASE_ENABLED) {
+                            resources.getIdentifier("google_app_id", "string", packageName)
+                        } else 0
                         result.success(mapOf("name" to info.versionName,
                             "code" to androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info),
-                            "package" to packageName))
+                            "package" to packageName,
+                            "analyticsAppId" to if (analyticsResource != 0) getString(analyticsResource) else null))
                     }
                     "getSoulmatePhoneModel" -> result.success(Build.MODEL)
                     "getAnalyticsDeviceProfile" -> {
@@ -565,8 +564,6 @@ class MainActivity : AudioServiceActivity() {
                             result.error("app_update", "Could not complete the update action.", null)
                         }
                     }
-                    "isLocalAdminAvailable" -> result.success(isLocalAdminAvailable())
-                    "unlockLocalAdmin" -> unlockLocalAdmin(result)
                     "scanLocalAudio" -> {
                         if (call.argument<Boolean>("localMusic") == true) {
                             handleScanLocalAudio(result, call.argument<Boolean>("requestAgain") == true)
@@ -1204,49 +1201,6 @@ class MainActivity : AudioServiceActivity() {
                     result.error("PERMISSION_DENIED", "Unable to request music access.", null)
                 }
             }
-        }
-    }
-
-    private fun isLocalAdminAvailable(): Boolean {
-        if (BuildConfig.OFFICIAL_RELEASE_ENABLED) return false
-        val debugBuild = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        return debugBuild || BuildConfig.LOCAL_ADMIN_ENABLED
-    }
-
-    @Suppress("DEPRECATION")
-    private fun unlockLocalAdmin(result: MethodChannel.Result) {
-        if (!isLocalAdminAvailable() || adminCredentialResult != null) {
-            result.success(false)
-            return
-        }
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (keyguard == null || !keyguard.isDeviceSecure) {
-            result.error("no_device_lock", "Set a screen lock in Android Settings.", null)
-            return
-        }
-        val confirmation = keyguard.createConfirmDeviceCredentialIntent(
-            "SoulStream Admin", "Unlock with your device credentials"
-        )
-        if (confirmation == null) {
-            result.success(false)
-            return
-        }
-        adminCredentialResult = result
-        try {
-            startActivityForResult(confirmation, adminCredentialRequestCode)
-        } catch (_: Exception) {
-            adminCredentialResult = null
-            result.success(false)
-        }
-    }
-
-    @Deprecated("Uses Android's system credential confirmation.")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == adminCredentialRequestCode) {
-            val result = adminCredentialResult
-            adminCredentialResult = null
-            result?.success(resultCode == Activity.RESULT_OK)
         }
     }
 

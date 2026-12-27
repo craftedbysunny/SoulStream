@@ -213,6 +213,9 @@ class AnalyticsRuntime with WidgetsBindingObserver {
   void recommendation(AnalyticsRecommendationAction action) {
     if (active) _events.recommendation(action);
   }
+  void diagnosticFailure(AnalyticsDiagnosticFailure area) {
+    if (active) _events.diagnosticFailure(area);
+  }
   void crash({required bool fatal}) {
     if (active) _events.appError(fatal ? AnalyticsErrorKind.uncaughtPlatform : AnalyticsErrorKind.framework);
   }

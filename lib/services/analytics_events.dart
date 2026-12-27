@@ -11,6 +11,13 @@ enum AnalyticsRecommendationAction { started, completed, earlySkip, liked, manua
 enum AnalyticsDeviceBrand { samsung, google, xiaomi, motorola, oneplus, oppo, vivo, realme, nothing, other }
 enum AnalyticsErrorKind { framework, uncaughtPlatform }
 
+/// The only categories accepted for diagnostic failure events. No arbitrary
+/// text, identifiers, unreviewed device metadata, URL, or exception value is
+/// accepted. The existing consented allowlisted device fields may be attached.
+enum AnalyticsDiagnosticFailure {
+  framework, uncaughtPlatform, playback, download, recommendations
+}
+
 /// Map only well-known manufacturer labels, not user-defined device names.
 AnalyticsDeviceBrand analyticsDeviceBrand(String? manufacturer) {
   if (manufacturer == null || manufacturer.length > 30) return AnalyticsDeviceBrand.other;
@@ -172,6 +179,7 @@ class AnalyticsEvents {
   final AnalyticsEventSink _sink;
   final _recommendationCounts = <AnalyticsRecommendationAction, int>{};
   final _appErrorCounts = <AnalyticsErrorKind, int>{};
+  final _reportedDiagnosticFailures = <AnalyticsDiagnosticFailure>{};
   bool _sessionActive = false;
   AnalyticsDeviceInfo? _sessionDevice;
 
@@ -202,6 +210,7 @@ class AnalyticsEvents {
     _generation++;
     _recommendationCounts.clear();
     _appErrorCounts.clear();
+    _reportedDiagnosticFailures.clear();
     _sessionActive = false;
     _sessionDevice = null;
     _firstOpenSeen = false;
@@ -235,6 +244,7 @@ class AnalyticsEvents {
   void sessionStart({required bool firstConsentedOpen, required int daysSinceFirstConsentedOpen}) {
     if (!_enabled || _sessionActive) return;
     _sessionActive = true;
+    _reportedDiagnosticFailures.clear();
     _sessionDevice = null;
     if (firstConsentedOpen && !_firstOpenSeen) {
       _firstOpenSeen = true;
@@ -279,6 +289,18 @@ class AnalyticsEvents {
     });
   }
 
+  /// Report a bounded failure category for the live, consented session.
+  /// The first observed failure of each category is sent at most once per
+  /// foreground session; SDK delivery is best effort (not a crash log).
+  void diagnosticFailure(AnalyticsDiagnosticFailure area) {
+    if (!_enabled || !_sessionActive || _queued >= _maxQueued) return;
+    if (!_reportedDiagnosticFailures.add(area)) return;
+    _record('diagnostic_failure', {
+      ..._diagnosticDeviceFields,
+      'area': area.name,
+    });
+  }
+
   /// Count framework and uncaught platform errors locally; this never accepts
   /// the error object, stack, class name, or raw log. Fatal exit may prevent
   /// an end-of-session flush, so this is not a fatal crash delivery service.
@@ -286,6 +308,11 @@ class AnalyticsEvents {
     if (!_enabled || !_sessionActive) return;
     final count = _appErrorCounts[kind] ?? 0;
     if (count < 20) _appErrorCounts[kind] = count + 1;
+    diagnosticFailure(switch (kind) {
+      AnalyticsErrorKind.framework => AnalyticsDiagnosticFailure.framework,
+      AnalyticsErrorKind.uncaughtPlatform =>
+          AnalyticsDiagnosticFailure.uncaughtPlatform,
+    });
   }
 
   void _flushAppErrors() {

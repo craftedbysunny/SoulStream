@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import '../services/soul_color_mode.dart';
+import '../first_ferry/first_ferry_environment.dart';
 
 import '../models/song.dart';
 import '../screens/player_screen.dart';
@@ -186,16 +187,21 @@ class _ExpandableMusicPlayerState extends State<ExpandableMusicPlayer> {
               SoulPalette.tone(
                   context, const Color(0xE8130D10), const Color(0xF015192D)),
             );
-            final fullTopTint = Color.lerp(
-                colors.primary,
-                SoulPalette.tone(
-                    context, const Color(0xFF0A090C), SoulPalette.elevated),
-                0.54)!;
-            final fullMidTint = Color.lerp(
-                colors.secondary,
-                SoulPalette.tone(
-                    context, const Color(0xFF070709), SoulPalette.background),
-                0.72)!;
+            final fullTopTint = FerrySurfaceTheme.playerTint(
+                context,
+                Color.lerp(
+                    colors.primary,
+                    SoulPalette.tone(
+                        context, const Color(0xFF0A090C), SoulPalette.elevated),
+                    0.54)!);
+            final fullMidTint = FerrySurfaceTheme.playerTint(
+                context,
+                Color.lerp(
+                    colors.secondary,
+                    SoulPalette.tone(context, const Color(0xFF070709),
+                        SoulPalette.background),
+                    0.72)!,
+                lower: true);
             final fullBottomTint =
                 Color.lerp(colors.primary, SoulPalette.page(context), 0.86)!;
 

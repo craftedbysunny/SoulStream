@@ -9,9 +9,9 @@ on:
         default: '329'
         type: string
       enable_analytics:
-        description: 'Enable consent-gated Analytics only after the approved production GA stream is verified'
+        description: 'Include consent-gated Analytics (disable only for an explicitly requested diagnostic build)'
         required: true
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -38,6 +38,7 @@ jobs:
       - name: Verify candidate source
         run: |
           flutter pub get
+          python -m unittest discover -s test -p test_official_analytics_workflow.py
           flutter analyze --no-fatal-infos
           # Explicit offline/synthetic allowlist, not live-media tests.
           # Integration coverage uses exact audited mock fixture names.
@@ -53,8 +54,14 @@ jobs:
             test/full_player_status_text_test.dart test/preview16_inline_meaning_widget_test.dart test/preview16_translation_attribution_placement_test.dart
             test/compact_translation_controls_test.dart test/lyric_fidelity_kinetic_context_test.dart test/lyric_meaning_subtitle_layout_test.dart
             test/music_request_order_test.dart test/production_release_gate_test.dart
+            test/first_ferry_natural_test.dart test/first_ferry_live_composition_test.dart
+            test/visual_season_host_test.dart test/first_ferry_preview_gate_test.dart
+            test/diagnostics_reporting_test.dart
           )
           timeout 900 flutter test --no-pub "${production[@]}" "${offline_tests[@]}"
+          flutter test --no-pub "${production[@]}" test/settings_and_recommendations_regression_test.dart --plain-name 'Settings opens local Diagnostics without a device credential'
+          flutter test --no-pub --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true --dart-define=EXPECT_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
+          flutter test --no-pub --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
           flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Now Playing renders real inline lyrics only with comparable independent source'
           flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'armed local startup diagnostic records only synthetic selection timing proxy'
           flutter test --no-pub "${production[@]}" test/lossless_upgrade_feedback_test.dart test/higher_lossy_upgrade_test.dart test/playback_artwork_test.dart test/soulmate_name_preferences_test.dart
@@ -66,7 +73,15 @@ jobs:
           java -cp "$RUNNER_TEMP/update-probe" AppUpdatePolicyProbe
           java -cp "$RUNNER_TEMP/update-probe" AppUpdateTransferProbe
           flutter test --no-pub --dart-define=SOULSTREAM_TRACK_LINKS_READY=true --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io test/song_share_link_test.dart test/shared_song_screen_test.dart
-          flutter test --no-pub test/analytics_consent_test.dart test/app_update_tile_test.dart test/app_update_release_notes_test.dart test/download_service_test.dart test/soulmate_name_sheet_widget_test.dart test/soulmate_name_preferences_test.dart
+          flutter test --no-pub test/analytics_consent_test.dart test/analytics_events_test.dart test/firebase_analytics_adapter_test.dart test/app_update_tile_test.dart test/app_update_release_notes_test.dart test/download_service_test.dart test/soulmate_name_sheet_widget_test.dart test/soulmate_name_preferences_test.dart
+          flutter test --no-pub \
+            --dart-define=SOULSTREAM_OFFICIAL_ANALYTICS=true \
+            --dart-define=SOULSTREAM_FIREBASE_API_KEY=synthetic-fixture-key-1234567890 \
+            --dart-define=SOULSTREAM_FIREBASE_APP_ID=1:123:android:abcdef \
+            --dart-define=SOULSTREAM_FIREBASE_PROJECT_ID=fixture-analytics \
+            --dart-define=SOULSTREAM_FIREBASE_MESSAGING_SENDER_ID=123 \
+            --dart-define=SOULSTREAM_ANALYTICS_APPROVED_PROJECT_ID=fixture-analytics \
+            test/official_analytics_native_gate_test.dart
       - name: Verify recognition backend contracts
         working-directory: backend
         run: |
@@ -116,7 +131,11 @@ jobs:
           client=clients[0]; key=client['api_key'][0]['current_key']; app=client['client_info']['mobilesdk_app_id']; sender=p['project_number']
           if not key or not re.fullmatch(r'1:'+re.escape(sender)+r':android:[a-f0-9]+',app): raise SystemExit('Invalid production Firebase client')
           d={'SOULSTREAM_OFFICIAL_RELEASE':'true','SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY':'true','SOULSTREAM_OFFICIAL_SOULMATE':'true','SOULSTREAM_SOULMATE_API_KEY':key,'SOULSTREAM_SOULMATE_APP_ID':app,'SOULSTREAM_SOULMATE_PROJECT_ID':project,'SOULSTREAM_SOULMATE_SENDER_ID':sender,'SOULSTREAM_SOULMATE_DATABASE_URL':url,'SOULSTREAM_TRACK_LINKS_READY':'true','SOULSTREAM_TRACK_LINKS_HOST':os.environ['SOULSTREAM_TRACK_LINKS_HOST'],'SOULSTREAM_VOLUME_KEYS_PROTOTYPE':'true','SOULSTREAM_SPOTIFY_CLIENT_ID':os.environ.get('SPOTIFY_CLIENT_ID',''),'SOULSTREAM_AUTO_MOODS_URL':os.environ.get('AUTO_MOODS_URL',''),'SOULSTREAM_SPOTIFLAC_URL':os.environ.get('SPOTIFLAC_URL',''),'SOULSTREAM_HIFI_URL':os.environ.get('HIFI_URL','')}
-          if os.environ.get('ENABLE_ANALYTICS') == 'true':
+          analytics_mode = os.environ.get('ENABLE_ANALYTICS')
+          if analytics_mode not in ('true', 'false'):
+              raise SystemExit('Missing or invalid explicit Analytics build mode')
+          d['SOULSTREAM_OFFICIAL_ANALYTICS'] = analytics_mode
+          if analytics_mode == 'true':
               approved = os.environ.get('APPROVED_ANALYTICS_PROJECT','')
               if not approved or project != approved:
                   raise SystemExit('Analytics project not explicitly approved for official collection')
@@ -137,6 +156,7 @@ jobs:
           [[ "$actual" == "$expected" ]]
           "$(dirname "$signer")/aapt" dump badging "$apk" > verified/Package.txt
           grep -F "package: name='com.soulstream.app' versionCode='$VERSION' versionName='1.0.$VERSION'" verified/Package.txt
+          python .github/scripts/verify_official_analytics_apk.py "$apk" "$DEFINES_FILE" "$(dirname "$signer")/aapt2" > verified/AnalyticsMode.txt
           # Exact compressed universal APK: all three previously supported ABIs
           # retain their native libraries. Record digests for comparison with
           # the independently signed uncompressed candidate.

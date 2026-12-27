@@ -46,9 +46,10 @@ void main() {
   const justAudioChannel = MethodChannel('com.ryanheise.just_audio.methods');
   const callModeChannel = EventChannel('com.soulstream.app/call_mode');
 
-  void registerPlatformMocks() {
+  void registerPlatformMocks({List<String>? localAudioCalls}) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(localAudioChannel, (call) async {
+      localAudioCalls?.add(call.method);
       return switch (call.method) {
         'getDownloadsDir' => '',
         'getPlaybackCacheDir' => null,
@@ -405,6 +406,37 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'spotify');
     await tester.pumpAndSettle();
     expect(find.text('Account'), findsOneWidget);
+  });
+
+  testWidgets('Settings opens local Diagnostics without a device credential',
+      (tester) async {
+    final calls = <String>[];
+    registerPlatformMocks(localAudioCalls: calls);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await AppPreferences.instance.init();
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    final recommendations = find.text('Recommendations');
+    await tester.scrollUntilVisible(recommendations, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(recommendations);
+    await tester.pumpAndSettle();
+    await tester.tap(recommendations);
+    await tester.pumpAndSettle();
+
+    final diagnostics = find.text('Diagnostics');
+    await tester.scrollUntilVisible(diagnostics, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(diagnostics);
+    await tester.pumpAndSettle();
+    expect(find.text('Admin'), findsNothing);
+    await tester.tap(diagnostics);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Diagnostics'), findsOneWidget);
+    expect(find.text('This installation'), findsOneWidget);
+    expect(find.text('Playback startup (local only)'), findsOneWidget);
+    expect(calls, isNot(contains('isLocalAdminAvailable')));
+    expect(calls, isNot(contains('unlockLocalAdmin')));
   });
 
   group('Settings subpages live switch tapping & persistence', () {

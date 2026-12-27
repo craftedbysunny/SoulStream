@@ -1,4 +1,5 @@
 import '../widgets/solstice_integration.dart';
+import '../first_ferry/first_ferry_environment.dart';
 import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -942,9 +943,11 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         }
 
-        final deepTint =
-            Color.lerp(colors.primary, const Color(0xFF0D0D10), 0.72)!;
-        final bottomTint = Color.lerp(colors.secondary, Colors.black, 0.85)!;
+        final deepTint = FerrySurfaceTheme.playerTint(context,
+            Color.lerp(colors.primary, const Color(0xFF0D0D10), 0.72)!);
+        final bottomTint = FerrySurfaceTheme.playerTint(
+            context, Color.lerp(colors.secondary, Colors.black, 0.85)!,
+            lower: true);
         final dragFraction = (_dragOffset / 340).clamp(0.0, 1.0);
         final cornerRadius = (_dragOffset * 0.22).clamp(0.0, 32.0);
 

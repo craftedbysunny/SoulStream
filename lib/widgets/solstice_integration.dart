@@ -13,6 +13,7 @@ import '../services/weather_atmosphere.dart';
 import '../services/app_preferences.dart';
 import '../services/app_haptics.dart';
 import '../screens/festive_collection_screen.dart';
+import '../first_ferry/first_ferry_scene.dart';
 
 /// Mount a single clock and one decoded art set above the actual Navigator.
 /// No new routes, playback, catalogs, permissions or persistence are introduced.
@@ -180,13 +181,18 @@ class _SolsticeScope extends InheritedWidget {
 }
 
 bool solsticeActiveOf(BuildContext context) =>
-    _SolsticeScope.of(context)?.seasonal ?? false;
+    FerryScope.of(context) != null ||
+    (_SolsticeScope.of(context)?.seasonal ?? false);
 
 /// Main Home refresh strip inherits the exact same sky plates and shared clock.
 class SolsticeRefreshBackdrop extends StatelessWidget {
   const SolsticeRefreshBackdrop({super.key});
   @override
   Widget build(BuildContext context) {
+    final ferry = FerryScope.of(context);
+    if (ferry != null)
+      return ColoredBox(
+          color: ferry.homePalette.edge, child: const SizedBox.expand());
     final art = _SolsticeScope.of(context)?.art;
     return ColoredBox(
       key: const ValueKey('solstice-refresh-sky'),
@@ -210,6 +216,8 @@ class SolsticeHeroBackdrop extends StatelessWidget {
   final bool homeHeader, enabled;
   @override
   Widget build(BuildContext context) {
+    if (enabled && FerryScope.of(context) != null)
+      return FerryHeroBackdrop(homeHeader: homeHeader);
     final scope = enabled ? _SolsticeScope.of(context) : null;
     final art = scope?.art;
     // This version never reverts its main scenery to the old theme. During
@@ -282,9 +290,10 @@ class SolsticeScreenSurface extends StatefulWidget {
     required this.child,
     this.list = false,
     this.player = false,
+    this.home = false,
   });
   final Widget child;
-  final bool list, player;
+  final bool list, player, home;
   @override
   State<SolsticeScreenSurface> createState() => _SolsticeScreenSurfaceState();
 }
@@ -292,6 +301,8 @@ class SolsticeScreenSurface extends StatefulWidget {
 class _SolsticeScreenSurfaceState extends State<SolsticeScreenSurface> {
   void Function(Object, bool)? _register;
   bool _lastVisible = false;
+  FerryController? _ferry;
+  bool _ferryVisible = false;
   final _screenKey = GlobalKey();
   final _protected = <Object, BuildContext>{};
   List<Rect> _rects = const [];
@@ -334,6 +345,7 @@ class _SolsticeScreenSurfaceState extends State<SolsticeScreenSurface> {
 
   @override
   void dispose() {
+    _ferry?.registration(this, false);
     final register = _register;
     if (register != null && _lastVisible) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -346,6 +358,22 @@ class _SolsticeScreenSurfaceState extends State<SolsticeScreenSurface> {
   @override
   Widget build(BuildContext context) {
     final scope = _SolsticeScope.of(context);
+    final ferry = FerryScope.of(context)?.controller;
+    final ferryVisible = ferry != null &&
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    if (ferry != _ferry) {
+      _ferry?.registration(this, false);
+      _ferry = ferry;
+      _ferryVisible = false;
+    }
+    if (ferryVisible != _ferryVisible) {
+      _ferryVisible = ferryVisible;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _ferryVisible == ferryVisible)
+          _ferry?.registration(this, ferryVisible);
+      });
+    }
     final visible = scope?.art != null &&
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.isCurrentOf(context) ?? true);
@@ -379,6 +407,28 @@ class _SolsticeScreenSurfaceState extends State<SolsticeScreenSurface> {
                 child: widget.child,
               ),
             ),
+            if (ferryVisible &&
+                bounded &&
+                w > 100 &&
+                h > 200 &&
+                MediaQuery.viewInsetsOf(context).bottom == 0)
+              Positioned.fill(
+                  child: IgnorePointer(
+                      child: ExcludeSemantics(
+                          child: RepaintBoundary(
+                              child: CustomPaint(
+                key: const ValueKey('first_ferry_weather_edges'),
+                painter: FerryEdgePainter(
+                    ferry,
+                    [
+                      ..._rects,
+                      Rect.fromLTWH(0, 0, w, top),
+                      Rect.fromLTWH(0, (h - bottom).clamp(0.0, h), w, bottom),
+                      Rect.fromLTRB(
+                          w * .045, top, w * .955, (h - bottom).clamp(top, h)),
+                    ],
+                    home: widget.home),
+              ))))),
             if (show && bounded && w > 100 && h > 200)
               Positioned.fill(
                 child: FestiveSnowLayer(

@@ -32,8 +32,13 @@ class _FlutterFireBackend implements AnalyticsBackend {
         official: AnalyticsTransportConfig.officialRequested)) {
       throw StateError('Analytics is restricted to its configured package');
     }
-    // No generated Google resources / FirebaseInitProvider: the default app is
-    // explicitly created here, only after local consent.
+    if (AnalyticsTransportConfig.officialRequested &&
+        build?['analyticsAppId'] != AnalyticsTransportConfig.appId) {
+      throw StateError('Official Analytics native app ID missing or mismatched');
+    }
+    // The native resource identifies the official Analytics stream; the
+    // FirebaseInitProvider remains removed. The default app is created only
+    // here, after explicit local consent.
     if (!Firebase.apps.any((app) => app.name == '[DEFAULT]')) {
       await Firebase.initializeApp(options: const FirebaseOptions(
         apiKey: AnalyticsTransportConfig.apiKey,

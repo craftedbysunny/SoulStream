@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/glass_overlays.dart';
@@ -14,74 +13,41 @@ import '../services/listening_context.dart';
 import '../services/weather_atmosphere.dart';
 import 'gemini_activity_screen.dart';
 
-class LocalAdminTile extends StatelessWidget {
-  const LocalAdminTile({super.key});
-
-  static const _channel = MethodChannel('com.soulstream.app/local_audio');
-  static final _available = _loadAvailability();
-
-  static Future<bool> _loadAvailability() async {
-    if (const bool.fromEnvironment('SOULSTREAM_OFFICIAL_RELEASE')) return false;
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
-    try {
-      return await _channel.invokeMethod<bool>('isLocalAdminAvailable') == true;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
-
-  Future<void> _unlock(BuildContext context) async {
-    if (const bool.fromEnvironment('SOULSTREAM_OFFICIAL_RELEASE')) return;
-    try {
-      final trusted = await _channel.invokeMethod<bool>('unlockLocalAdmin');
-      if (trusted != true || !context.mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(builder: (_) => const _LocalAdminScreen()),
-      );
-    } on PlatformException catch (error) {
-      if (!context.mounted) return;
-      final message = error.code == 'no_device_lock'
-          ? 'Set an Android screen lock to use Admin.'
-          : 'Android couldn’t open the Admin unlock screen.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    } on MissingPluginException {
-      return;
-    }
-  }
+/// This screen only exposes diagnostics for the current installation. It has
+/// no administrative credential, account privilege, or server-side controls.
+class LocalDiagnosticsTile extends StatelessWidget {
+  const LocalDiagnosticsTile({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    if (const bool.fromEnvironment('SOULSTREAM_OFFICIAL_RELEASE')) {
-      return const SizedBox.shrink();
-    }
-    return FutureBuilder(
-      future: _available,
-      builder: (context, snapshot) => snapshot.data == true
-          ? ListTile(
-              leading: const Icon(Icons.admin_panel_settings_outlined),
-              title: const Text('Admin'),
-              subtitle: const Text('Device and app diagnostics'),
-              onTap: () => _unlock(context),
-            )
-          : const SizedBox.shrink(),
-    );
-  }
+  Widget build(BuildContext context) => ListTile(
+    leading: const Icon(Icons.monitor_heart_outlined),
+    title: const Text('Diagnostics'),
+    subtitle: const Text('Local playback, translation and device diagnostics'),
+    onTap: () => Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const _LocalDiagnosticsScreen()),
+    ),
+  );
 }
 
-class _LocalAdminScreen extends StatelessWidget {
-  const _LocalAdminScreen();
+class _LocalDiagnosticsScreen extends StatelessWidget {
+  const _LocalDiagnosticsScreen();
 
   @override
   Widget build(BuildContext context) {
     final listening = ListeningContext.instance;
     final weather = WeatherAtmosphere.instance.effectiveWeather();
     return Scaffold(
-      appBar: AppBar(title: const Text('Admin')),
+      appBar: AppBar(title: const Text('Diagnostics')),
       body: ListView(
         children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Details are local to this installation. Use the issue report '
+              'preview if you choose to share its summary. Optional Analytics '
+              'uses your separate Privacy & Analytics choice.',
+            ),
+          ),
           FutureBuilder(
             future: listening.device(),
             builder: (context, snapshot) {
@@ -209,7 +175,7 @@ class _PlaybackStartupTile extends StatelessWidget {
           children: [
             const Text('Playback startup (local only)'),
             const Text(
-              'Arm once, return to Search, select a song and wait for playback. Reopen Admin before selecting another song. Cache means cached audio; select an unplayed song for a catalog-path capture. Off means unarmed or app restarted. Nothing is uploaded.',
+              'Arm once, return to Search, select a song and wait for playback. Reopen Diagnostics before selecting another song. Cache means cached audio; select an unplayed song for a catalog-path capture. Off means unarmed or app restarted. Nothing is uploaded.',
             ),
             SelectableText(probe.summary),
             Wrap(

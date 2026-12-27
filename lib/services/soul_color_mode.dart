@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../first_ferry/first_ferry_environment.dart';
 
 /// An optional local appearance preference. No logo, playback or artwork
 /// settings are changed by selecting it.
@@ -65,10 +66,15 @@ class SoulPalette extends ThemeExtension<SoulPalette> {
       Theme.of(context).extension<SoulPalette>()?.midnight ?? false;
   static Color tone(BuildContext context, Color original, Color other) =>
       enabled(context) ? other : original;
-  static Color page(BuildContext context) =>
-      tone(context, Colors.black, background);
+  static Color page(BuildContext context) {
+    final original = tone(context, Colors.black, background),
+        ferry = FerrySurfaceTheme.of(context);
+    return ferry == null ? original : Color.lerp(original, ferry.base, .54)!;
+  }
   static Color tab(BuildContext context) =>
-      tone(context, Colors.black, Colors.transparent);
+      FerrySurfaceTheme.of(context) != null
+          ? Colors.transparent
+          : tone(context, Colors.black, Colors.transparent);
 
   @override
   SoulPalette copyWith({bool? midnight}) => SoulPalette(midnight ?? this.midnight);

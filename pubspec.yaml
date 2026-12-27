@@ -39,9 +39,12 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/glass_lens.frag
+    - shaders/first_ferry_natural.frag
+    - shaders/first_ferry_natural_compact.frag
   assets:
     - assets/audio/
     - assets/winter/
+    - assets/first_ferry/
     - assets/soulstream_logo.svg
     - assets/translation/google-translate-attribution.png
     - assets/update/soulstream-pearl-white.webp

@@ -1,4 +1,5 @@
 import 'widgets/solstice_integration.dart';
+import 'widgets/visual_season_host.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -109,7 +110,7 @@ class SoulStreamApp extends StatelessWidget {
           systemNavigationBarContrastEnforced: false,
         ),
         child: _PlaybackErrorOverlay(
-          child: SolsticeIntegrationHost(
+          child: VisualSeasonHost(
             child: WeatherAtmosphereOverlay(
               child: child ?? const SizedBox.shrink(),
             ),
@@ -1032,7 +1033,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         key: key,
         observers: observer != null ? [observer] : const [],
         onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) =>
-          SolsticeScreenSurface(list: index == 3, child: root)),
+          SolsticeScreenSurface(list: index == 3, home: index == 0, child: root)),
       ),
     );
   }

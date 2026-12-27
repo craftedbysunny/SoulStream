@@ -32,7 +32,7 @@ import '../widgets/listening_context_settings.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/samsung_weather_canvas.dart';
 import '../widgets/soulmate_entry.dart';
-import 'local_admin_screen.dart';
+import 'local_diagnostics_screen.dart';
 import 'about_soulstream_screen.dart';
 import 'hidden_recommendations_screen.dart';
 import 'soul_ai_activity_screen.dart';
@@ -263,7 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _navTile(
                   icon: Icons.recommend_outlined,
                   title: 'Recommendations',
-                  subtitle: 'Personalized picks, listening context & admin',
+                  subtitle: 'Personalized picks, listening context & diagnostics',
                   onTap: () =>
                       _openPage(context, const _RecommendationsSettingsPage()),
                 ),
@@ -2630,7 +2630,7 @@ class _RecommendationsSettingsPage extends StatelessWidget {
             )),
           ),
           const ListeningContextSettings(),
-          const LocalAdminTile(),
+          const LocalDiagnosticsTile(),
         ]),
       ],
     );
