@@ -64,11 +64,23 @@ jobs:
         run: |
           set -euo pipefail
           apk=build/app/outputs/flutter-apk/app-release.apk
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          tools=$(dirname "$signer")
+          # Pin the verified Android build-tools version, independent of the
+          # hosted runner's newer command-output formats.
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            sdkmanager --install 'build-tools;36.0.0'
+          fi
+          signer="$tools/apksigner"
           mkdir -p verified
-          "$signer" verify --verbose --print-certs "$apk" > verified/Signature.txt
-          actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF) }' verified/Signature.txt | sort -u)
+          "$signer" verify --verbose --print-certs-pem "$apk" 2>&1 | tee verified/Signature.txt
+          actual=$(python - <<'PYCERT'
+          import base64, hashlib, pathlib, re
+          raw=pathlib.Path('verified/Signature.txt').read_text()
+          certs=re.findall(r'-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----',raw,re.S)
+          assert len(certs)==1, f"Expected exactly one signer certificate, found {len(certs)}"
+          print(hashlib.sha256(base64.b64decode(''.join(certs[0].split()),validate=True)).hexdigest())
+          PYCERT
+          )
           expected=$(cat "$RUNNER_TEMP/main-p18-debug-cert-sha.txt")
           echo "Actual signer public SHA256: $actual"
           echo "Expected disposable debug public SHA256: $expected"
