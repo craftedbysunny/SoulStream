@@ -15,13 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Assert exact main source and workflow-only commit
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD^)" == 0f36822cd0019f7bc3dda0811f299a12edee2ea7 ]]
-          [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == .github/workflows/main-p18-test-apk.yml ]]
+          main=0f36822cd0019f7bc3dda0811f299a12edee2ea7
+          git merge-base --is-ancestor "$main" HEAD
+          [[ "$(git diff --name-only "$main" HEAD)" == .github/workflows/main-p18-test-apk.yml ]]
           grep -Fx 'const privatePrimaryLyricReview = false;' lib/services/lyrics_service.dart
           echo '89fe9ccfed0df642ea93c0d50e85d6c3b21aa86aa282f8e9bbfb84f55631fd99  assets/translation/google-translate-attribution.png' | sha256sum -c -
       - uses: actions/setup-java@v4
@@ -50,6 +51,14 @@ jobs:
           set -euo pipefail
           # No production credentials, analytics, or private attribution flags.
           unset SOULSTREAM_ANDROID_KEYSTORE_PATH SOULSTREAM_ANDROID_KEYSTORE_PASSWORD SOULSTREAM_ANDROID_KEY_ALIAS SOULSTREAM_ANDROID_KEY_PASSWORD SOULSTREAM_OFFICIAL_RELEASE SOULSTREAM_ANALYTICS_PREVIEW SOULSTREAM_SOULMATE_TEST SOULSTREAM_SOLSTICE_PREVIEW ORG_GRADLE_PROJECT_soulstreamLocalAdmin
+          # A disposable DEBUG keystore generated on this runner only.
+          export SOULSTREAM_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/main-p18-debug.keystore"
+          export SOULSTREAM_ANDROID_KEYSTORE_PASSWORD=android
+          export SOULSTREAM_ANDROID_KEY_ALIAS=androiddebugkey
+          export SOULSTREAM_ANDROID_KEY_PASSWORD=android
+          trap 'rm -f "$SOULSTREAM_ANDROID_KEYSTORE_PATH"' EXIT
+          keytool -genkeypair -noprompt -storetype JKS -keystore "$SOULSTREAM_ANDROID_KEYSTORE_PATH" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          keytool -exportcert -keystore "$SOULSTREAM_ANDROID_KEYSTORE_PATH" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/main-p18-debug-cert-sha.txt"
           flutter build apk --release --no-pub --build-name=1.0.328-main-preview.1 --build-number=32820 --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io --target-platform=android-arm,android-arm64,android-x64
       - name: Verify exact APK, debug signer and manifest
         run: |
@@ -59,11 +68,15 @@ jobs:
           tools=$(dirname "$signer")
           mkdir -p verified
           "$signer" verify --verbose --print-certs "$apk" > verified/Signature.txt
-          actual=$(awk '/certificate SHA-256 digest:/ { print tolower($NF) }' verified/Signature.txt | sort -u)
-          expected=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
-          [[ "$actual" == "$expected" ]]
-          [[ "$actual" != 960df3587579ff93c857cf1b6f67af0026682a3f883f5fba0c8b0a64b6896fb4 ]]
+          actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF) }' verified/Signature.txt | sort -u)
+          expected=$(cat "$RUNNER_TEMP/main-p18-debug-cert-sha.txt")
+          echo "Actual signer public SHA256: $actual"
+          echo "Expected disposable debug public SHA256: $expected"
           "$tools/aapt" dump badging "$apk" > verified/Package.txt
+          grep '^package:' verified/Package.txt
+          grep '^application-label:' verified/Package.txt
+          [[ "$actual" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          [[ "$actual" != 960df3587579ff93c857cf1b6f67af0026682a3f883f5fba0c8b0a64b6896fb4 ]]
           grep -F "package: name='com.soulstream.app.preview.b32820a${GITHUB_RUN_ATTEMPT}' versionCode='32820' versionName='1.0.328-main-preview.1'" verified/Package.txt
           grep -F "application-label:'SoulStream Preview 32820'" verified/Package.txt
           "$tools/aapt" dump permissions "$apk" > verified/Permissions.txt
@@ -86,8 +99,8 @@ jobs:
           cp "$apk" verified/SoulStream-Main-P18-Test-v32820.apk
           (cd verified && sha256sum SoulStream-Main-P18-Test-v32820.apk > APK-SHA256.txt)
           git rev-parse HEAD > verified/WorkflowCommit.txt
-          git rev-parse HEAD^ > verified/MainSourceCommit.txt
-          git rev-parse HEAD^\^{tree} > verified/MainSourceTree.txt
+          git rev-parse 0f36822cd0019f7bc3dda0811f299a12edee2ea7 > verified/MainSourceCommit.txt
+          git rev-parse '0f36822cd0019f7bc3dda0811f299a12edee2ea7^{tree}' > verified/MainSourceTree.txt
       - name: Upload verified test APK and receipts
         uses: actions/upload-artifact@v4
         with:
