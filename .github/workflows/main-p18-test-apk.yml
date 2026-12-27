@@ -1,0 +1,97 @@
+name: Test APK from verified main P18
+on:
+  push:
+    branches: ['verify/main-p18-test-apk']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'craftedbysunny/SoulStream' && github.repository_id == '1358941411' && github.ref == 'refs/heads/verify/main-p18-test-apk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Assert exact main source and workflow-only commit
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD^)" == 0f36822cd0019f7bc3dda0811f299a12edee2ea7 ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == .github/workflows/main-p18-test-apk.yml ]]
+          grep -Fx 'const privatePrimaryLyricReview = false;' lib/services/lyrics_service.dart
+          echo '89fe9ccfed0df642ea93c0d50e85d6c3b21aa86aa282f8e9bbfb84f55631fd99  assets/translation/google-translate-attribution.png' | sha256sum -c -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+      - name: Verify exact source with synthetic fixtures
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          production=(--dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true)
+          flutter test --no-pub "${production[@]}" test/production_release_gate_test.dart test/music_request_order_test.dart test/playback_start_diagnostics_test.dart
+          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Background media handoff (mocked Android channel)'
+          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Now Playing renders real inline lyrics only with comparable independent source'
+      - name: Compile isolated debug-signed preview
+        env:
+          SOULSTREAM_PREVIEW: 'true'
+          SOULSTREAM_PRIVATE_TEST_BUILD: 'true'
+          SOULSTREAM_TRACK_LINKS_HOST: craftedbysunny.github.io
+        run: |
+          set -euo pipefail
+          # No production credentials, analytics, or private attribution flags.
+          unset SOULSTREAM_ANDROID_KEYSTORE_PATH SOULSTREAM_ANDROID_KEYSTORE_PASSWORD SOULSTREAM_ANDROID_KEY_ALIAS SOULSTREAM_ANDROID_KEY_PASSWORD SOULSTREAM_OFFICIAL_RELEASE SOULSTREAM_ANALYTICS_PREVIEW SOULSTREAM_SOULMATE_TEST SOULSTREAM_SOLSTICE_PREVIEW ORG_GRADLE_PROJECT_soulstreamLocalAdmin
+          flutter build apk --release --no-pub --build-name=1.0.328-main-preview.1 --build-number=32820 --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io --target-platform=android-arm,android-arm64,android-x64
+      - name: Verify exact APK, debug signer and manifest
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          tools=$(dirname "$signer")
+          mkdir -p verified
+          "$signer" verify --verbose --print-certs "$apk" > verified/Signature.txt
+          actual=$(awk '/certificate SHA-256 digest:/ { print tolower($NF) }' verified/Signature.txt | sort -u)
+          expected=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$expected" ]]
+          [[ "$actual" != 960df3587579ff93c857cf1b6f67af0026682a3f883f5fba0c8b0a64b6896fb4 ]]
+          "$tools/aapt" dump badging "$apk" > verified/Package.txt
+          grep -F "package: name='com.soulstream.app.preview.b32820a${GITHUB_RUN_ATTEMPT}' versionCode='32820' versionName='1.0.328-main-preview.1'" verified/Package.txt
+          grep -F "application-label:'SoulStream Preview 32820'" verified/Package.txt
+          "$tools/aapt" dump permissions "$apk" > verified/Permissions.txt
+          grep -F 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' verified/Permissions.txt
+          grep -F 'android.permission.WAKE_LOCK' verified/Permissions.txt
+          ! grep -E 'android.permission.REQUEST_INSTALL_PACKAGES|com.google.android.gms.permission.AD_ID' verified/Permissions.txt
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > verified/Manifest.txt
+          grep -A5 -B1 'com.ryanheise.audioservice.AudioService' verified/Manifest.txt | grep -F 'android:foregroundServiceType'
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          python - "$apk" <<'PY'
+          import hashlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              for abi in ('armeabi-v7a','arm64-v8a','x86_64'):
+                  assert f'lib/{abi}/libapp.so' in z.namelist(),abi
+              badge='assets/flutter_assets/assets/translation/google-translate-attribution.png'
+              assert hashlib.sha256(z.read(badge)).hexdigest()=='89fe9ccfed0df642ea93c0d50e85d6c3b21aa86aa282f8e9bbfb84f55631fd99'
+          PY
+          find build/app/generated -name BuildConfig.java -exec grep -H 'LOCAL_ADMIN_ENABLED = false\|OFFICIAL_RELEASE_ENABLED = false' {} +
+          cp "$apk" verified/SoulStream-Main-P18-Test-v32820.apk
+          (cd verified && sha256sum SoulStream-Main-P18-Test-v32820.apk > APK-SHA256.txt)
+          git rev-parse HEAD > verified/WorkflowCommit.txt
+          git rev-parse HEAD^ > verified/MainSourceCommit.txt
+          git rev-parse HEAD^\^{tree} > verified/MainSourceTree.txt
+      - name: Upload verified test APK and receipts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoulStream-Main-P18-Test-32820-attempt-${{ github.run_attempt }}
+          path: verified/
+          if-no-files-found: error
+          retention-days: 7
