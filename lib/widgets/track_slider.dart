@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/weather_atmosphere.dart';
 import '../services/app_haptics.dart';
+import '../services/artwork_palette.dart';
 
 class TrackSlider extends StatefulWidget {
   const TrackSlider({
@@ -56,16 +57,7 @@ class _TrackSliderState extends State<TrackSlider>
     super.dispose();
   }
 
-  Color _vibrantAccent() {
-    final hsl = HSLColor.fromColor(widget.accentColor);
-    if (hsl.saturation < 0.2) {
-      return const Color(0xFFFF5E7E);
-    }
-    return hsl
-        .withSaturation(hsl.saturation.clamp(0.55, 0.92))
-        .withLightness(hsl.lightness.clamp(0.56, 0.68))
-        .toColor();
-  }
+  Color _vibrantAccent() => trackProgressAccent(widget.accentColor);
 
   void _preview(double value) {
     if (_dragPosition == null) {

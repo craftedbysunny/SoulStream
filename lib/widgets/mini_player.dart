@@ -111,7 +111,7 @@ class MiniPlayer extends StatelessWidget {
                                       ),
                                     ),
                                     Text(
-                                      currentSong.artist,
+                                      currentSong.displayArtist,
                                       maxLines: 1,
                                       softWrap: false,
                                       overflow: TextOverflow.clip,

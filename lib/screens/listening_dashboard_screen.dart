@@ -1,19 +1,16 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../models/song.dart';
 import '../services/listening_insights.dart';
 import '../services/usage_tracker.dart';
 
 class ListeningDashboardScreen extends StatefulWidget {
   const ListeningDashboardScreen({
     super.key, required this.initialMetric, required this.usage,
-    required this.knownPlayCounts,
     this.now,
   });
 
   final ListeningMetric initialMetric;
   final UsageTracker usage;
-  final Map<Song, int> Function() knownPlayCounts;
   final DateTime Function()? now;
 
   @override
@@ -21,12 +18,12 @@ class ListeningDashboardScreen extends StatefulWidget {
 }
 
 class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
-  late ListeningMetric _metric = widget.initialMetric;
+  ListeningMetric get _metric => widget.initialMetric;
   ListeningRange _range = ListeningRange.allTime;
   ListeningSnapshot? _lastSnapshot;
   ListeningRange? _lastRange;
   DateTime? _lastDate;
-  int _lastPlays = -1, _lastTimeBucket = -1;
+  int _lastPlays = -1, _lastTimeBucket = -1, _lastScopeRevision = -1;
 
   String _metricTitle(ListeningMetric metric) => switch (metric) {
     ListeningMetric.time => 'Listening time',
@@ -47,7 +44,7 @@ class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
     final scheme = Theme.of(context).colorScheme;
     final usage = widget.usage;
     return Scaffold(
-      appBar: AppBar(title: const Text('Your listening experience')),
+      appBar: AppBar(title: Text(_metricTitle(_metric))),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: usage,
@@ -59,13 +56,13 @@ class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
             final timeBucket = usage.totalListeningSeconds ~/ 10;
             if (_lastSnapshot == null || _lastRange != _range ||
                 _lastDate != date || _lastPlays != usage.totalPlays ||
-                _lastTimeBucket != timeBucket) {
+                _lastTimeBucket != timeBucket || _lastScopeRevision != usage.scopeRevision) {
               _lastRange = _range;
               _lastDate = date;
               _lastPlays = usage.totalPlays;
               _lastTimeBucket = timeBucket;
-              _lastSnapshot = ListeningSnapshot.build(usage.listeningDetails, _range, now,
-                knownAllTimePlayCounts: _range == ListeningRange.allTime ? widget.knownPlayCounts() : const {});
+              _lastScopeRevision = usage.scopeRevision;
+              _lastSnapshot = ListeningSnapshot.build(usage.listeningDetails, _range, now);
             }
             final snapshot = _lastSnapshot!;
             final totalSeconds = switch (_range) {
@@ -108,20 +105,11 @@ class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6, runSpacing: 2,
-                          children: [
-                            for (final metric in ListeningMetric.values)
-                              FilterChip(
-                                key: ValueKey('listening_metric_${metric.name}'),
-                                label: Text(_metricTitle(metric)),
-                                selected: _metric == metric,
-                                onSelected: (_) => setState(() => _metric = metric),
-                              ),
-                          ],
-                        ),
                         const SizedBox(height: 16),
+                        Text(usage.listeningScopeLabel,
+                          style: Theme.of(context).textTheme.bodySmall),
+                        const SizedBox(height: 12),
+                        if (_metric == ListeningMetric.time)
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(colors: [
@@ -149,9 +137,9 @@ class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Older versions saved totals and some play counts only. '
-                          'Charts and per-track time show retained detailed records from this device, '
-                          'not your YouTube Music account history. Counts are recorded starts, not completed songs.',
+                          usage.isDeviceHistory
+                              ? 'Device totals may include older listening before profile separation. Charts and rankings use retained measured records only. Counts are recorded starts, not completed songs.'
+                              : 'Charts and rankings use SoulStream listening recorded locally in this sign-in session, not imported account history. Counts are recorded starts, not completed songs.',
                           key: const Key('listening_accuracy_note'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
@@ -209,7 +197,7 @@ class _ListeningDashboardScreenState extends State<ListeningDashboardScreen> {
                                     Text(rank.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                                     if (rank.subtitle.isNotEmpty) Text(rank.subtitle, style: Theme.of(context).textTheme.bodySmall),
                                     const SizedBox(height: 7),
-                                    Text('${rank.plays} plays • ${rank.seconds > 0 ? UsageTracker.formatDurationSeconds(rank.seconds) + ' measured' : 'Time not recorded'}',
+                                    Text('${rank.plays} ${rank.plays == 1 ? 'play' : 'plays'}${rank.seconds > 0 ? ' • ${UsageTracker.formatDurationSeconds(rank.seconds)} measured' : ''}',
                                         style: Theme.of(context).textTheme.bodySmall),
                                     const SizedBox(height: 8),
                                     ClipRRect(

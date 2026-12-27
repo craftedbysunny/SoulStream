@@ -1,3 +1,4 @@
+import '../widgets/solstice_integration.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -1372,7 +1373,11 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
             sunset: report?.sunset,
           );
           final weather = LakeWeather.forReport(report);
-          final palette = HomeLakePalette.fromScene(sky, weather);
+          final ordinaryPalette = HomeLakePalette.fromScene(sky, weather);
+          final palette = solsticeActiveOf(context)
+              ? HomeLakePalette(const Color(0xff1d353e), const Color(0xff1d353e),
+                  ordinaryPalette.feed, ordinaryPalette.surface)
+              : ordinaryPalette;
           Widget section(Widget child) => HomeLakeSection(palette: palette, child: child);
           return SoulRefreshWrapper(
             storySubject: 'your Home mix',
@@ -1674,6 +1679,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                     width: width,
                     height: height,
                     child: WeatherSurfaceFrost(
+                      festiveSeed: track.toSong().id,
                       borderRadius: 20,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
@@ -1728,7 +1734,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      track.channelTitle,
+                                      track.displayArtist,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -1767,6 +1773,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         WeatherSurfaceFrost(
+                          festiveSeed: track.toSong().id,
                           borderRadius: 16,
                           strength: 0.85,
                           child: Container(
@@ -1802,7 +1809,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                           ),
                         ),
                         Text(
-                          track.channelTitle,
+                          track.displayArtist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -1867,6 +1874,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         WeatherSurfaceFrost(
+                          festiveSeed: song.id,
                           borderRadius: 16,
                           strength: 0.8,
                           child: Container(
@@ -1898,7 +1906,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                           ),
                         ),
                         Text(
-                          song.artist,
+                          song.displayArtist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -1987,7 +1995,7 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
                           ),
                         ),
                         Text(
-                          pick.track.channelTitle,
+                          pick.track.displayArtist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

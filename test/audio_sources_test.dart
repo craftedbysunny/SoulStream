@@ -284,6 +284,12 @@ void main() {
           _track('qobuz:1', artist: 'Artist A'),
           _track('tidal:2', seconds: 218),
           {..._track('amazon:3'), 'available': false},
+          _track('qobuz:4', album: ''),
+          _track('qobuz:5', album: 'Different Album'),
+          {..._track('qobuz:6'), 'artists': [{'name': 'Cover Artist'}]},
+          _track('qobuz:7'),
+          _track('qobuz:8'), // Two indistinguishable IDs must not select either.
+
         ]});
       }),
     );
@@ -316,9 +322,10 @@ Map<String, Object> _track(
   String id, {
   String title = 'Song Name',
   String artist = 'Artist A, Artist B',
+  String album = 'Original Album',
   int seconds = 215,
 }) =>
-    {'id': id, 'title': title, 'artist': artist, 'duration': seconds};
+    {'id': id, 'title': title, 'artist': artist, 'album': album, 'duration': seconds};
 
 http.Response _json(Object data) => http.Response(jsonEncode(data), 200,
     headers: {'content-type': 'application/json'});

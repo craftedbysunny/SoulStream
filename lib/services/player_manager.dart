@@ -20,6 +20,7 @@ import 'weak_network_budget.dart';
 import 'artwork_palette.dart';
 import 'audio_sources.dart';
 import 'diagnostics.dart';
+import 'playback_start_diagnostics.dart';
 import 'download_service.dart';
 import 'download_lyrics_store.dart';
 import 'lyrics_service.dart';
@@ -255,6 +256,7 @@ class PlayerManager extends ChangeNotifier {
   int _retryAttempt = 0;
   static const _maxPlaybackRetries = 3;
   bool _recordedCurrentTrack = false;
+  bool _recordedListeningStart = false;
   bool _soulmateGuest = false;
   ({
     Song? song, List<Song> queue, String queueTitle, Duration position,
@@ -687,6 +689,8 @@ class PlayerManager extends ChangeNotifier {
   bool _ytmLikesLoading = false;
   String? _ytmLikesError;
   LikedSongsImportStats? _ytmLikesStats;
+  DateTime? _lastLikesAttempt;
+  static const _likesRefreshInterval = Duration(minutes: 5);
 
   bool get _validYouTubeLikesScope => YouTubeMusicAuth().likedSongsImportEnabled &&
       YouTubeMusicAuth().sessionRevision == _ytmLikesSession;
@@ -715,17 +719,21 @@ class PlayerManager extends ChangeNotifier {
       _ytmLikesLoading = false;
       _ytmLikesError = null;
       _ytmLikesStats = null;
+      _lastLikesAttempt = null;
     }
   }
 
-  Future<void> syncYouTubeLikes() async {
+  Future<void> syncYouTubeLikes({bool force = false}) async {
     final auth = YouTubeMusicAuth();
     await auth.ensureLoaded();
     _reconcileYouTubeLikesScope();
     if (!_validYouTubeLikesScope || _ytmLikesLoading || _likeWrites.isNotEmpty) return;
+    final now = DateTime.now();
+    if (!force && _lastLikesAttempt != null &&
+        now.difference(_lastLikesAttempt!) < _likesRefreshInterval) return;
+    _lastLikesAttempt = now;
     final generation = ++_ytmLikesGeneration;
     final stats = LikedSongsImportStats();
-    _ytmLikesStats = null;
     _ytmLikesLoading = true;
     _ytmLikesError = null;
     notifyListeners();
@@ -736,6 +744,7 @@ class PlayerManager extends ChangeNotifier {
       // Only a complete successful read may replace the snapshot.
       _ytmLikes = remote.map((item) => item.toSong()).toList(growable: false);
       _ytmLikesLoaded = true;
+      _ytmLikesStats = stats;
     } catch (_) {
       if (current()) {
         _ytmLikesError = 'YouTube Music liked songs could not be refreshed.';
@@ -743,7 +752,8 @@ class PlayerManager extends ChangeNotifier {
       }
     } finally {
       if (current()) {
-        _ytmLikesStats = stats;
+        // Keep the completed count/diagnostics when a later retry fails.
+        _ytmLikesStats ??= stats;
         _ytmLikesLoading = false;
         notifyListeners();
       }
@@ -878,6 +888,7 @@ class PlayerManager extends ChangeNotifier {
     AudioSources.instance.addListener(_losslessSourceChanged);
     _bindActivePlayerListeners();
     _playbackLifecycle = AppLifecycleListener(
+      onResume: () => unawaited(syncYouTubeLikes()),
       onHide: () => unawaited(_savePlayback()),
       onDetach: () => unawaited(_savePlayback()),
     );
@@ -1135,6 +1146,9 @@ class PlayerManager extends ChangeNotifier {
       player.playerStateStream.listen((state) {
         if (!identical(player, _audioPlayer)) return;
         _isPlaying = state.playing;
+        if (_hasLoadedTrack && state.processingState == ProcessingState.ready) {
+          PlaybackStartDiagnostics.instance.ready(_playbackRequest);
+        }
         if (!state.playing || state.processingState != ProcessingState.ready) {
           manualQuality.cancel();
           higherLossy.cancel();
@@ -1174,7 +1188,13 @@ class PlayerManager extends ChangeNotifier {
           _bufferTimer?.cancel();
           _bufferTimer = null;
         }
-        UsageTracker().setPlaying(state.playing && state.processingState == ProcessingState.ready, song: song);
+        final audible = _hasLoadedTrack && state.playing &&
+            state.processingState == ProcessingState.ready && song != null;
+        if (audible && !_recordedListeningStart) {
+          _recordedListeningStart = true;
+          UsageTracker().recordPlay(song);
+        }
+        UsageTracker().setPlaying(audible, song: song);
         if (state.processingState == ProcessingState.completed) {
           _handleTrackCompleted();
         }
@@ -1193,6 +1213,9 @@ class PlayerManager extends ChangeNotifier {
       player.positionStream.listen((position) {
         if (!identical(player, _audioPlayer) || !_hasLoadedTrack) return;
         _position.value = position;
+        PlaybackStartDiagnostics.instance.position(_playbackRequest, position,
+            playingReady: player.playing &&
+                player.processingState == ProcessingState.ready);
         final auth = YouTubeMusicAuth();
         final current = _currentSong;
         if (!_soulmateGuest && !_playingDownload && !lossless.active &&
@@ -1487,6 +1510,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> pausePlayback() async {
+    PlaybackStartDiagnostics.instance.cancel();
     manualQuality.cancel();
     higherLossy.cancel();
     _playWhenReady = false;
@@ -1898,7 +1922,7 @@ class PlayerManager extends ChangeNotifier {
         _downloadService.canSaveTrack(song)) {
       unawaited(_downloadService.downloadSong(song));
     }
-    if (song.isYouTubeMusic && YouTubeMusicAuth().isSignedIn) {
+    if (song.isYouTubeMusic && _validYouTubeLikesScope) {
       // Preserve tap order per recording even if the network is slow.
       final id = song.youtubeVideoId;
       final auth = YouTubeMusicAuth();
@@ -1911,12 +1935,12 @@ class PlayerManager extends ChangeNotifier {
       }
       final pending = _likeWrites[id] ?? Future<void>.value();
       final write = pending.then((_) async {
-        if (auth.isSignedIn && auth.sessionRevision == revision &&
+        if (auth.likedSongsImportEnabled && auth.sessionRevision == revision &&
             isFavorite(song) == nowLiked) {
           final saved = await _youtube.setVideoLikeStatus(id, liked: nowLiked,
               expectedSessionRevision: revision);
           if (auth.sessionRevision == revision && _validYouTubeLikesScope && !saved) {
-            _ytmLikesError = 'YouTube Music did not confirm the heart change. Refresh to check.';
+            _ytmLikesError = 'YouTube Music did not confirm the heart change. We will check again automatically.';
             notifyListeners();
           }
         }
@@ -1925,8 +1949,7 @@ class PlayerManager extends ChangeNotifier {
       unawaited(write.whenComplete(() {
         if (_likeWrites[id] == write) {
           _likeWrites.remove(id);
-          if (auth.sessionRevision == revision && _validYouTubeLikesScope &&
-              _likeWrites.isEmpty) unawaited(syncYouTubeLikes());
+          if (_validYouTubeLikesScope && _likeWrites.isEmpty) unawaited(syncYouTubeLikes(force: true));
         }
       }));
     }
@@ -1942,7 +1965,6 @@ class PlayerManager extends ChangeNotifier {
       _playCounts.update(song.id, (c) => c + 1, ifAbsent: () => 1);
       unawaited(_savePlayCounts());
     }
-    UsageTracker().recordPlay(song);
     _saveList(_historyKey, _history.map((s) => s.toJson()).toList());
   }
 
@@ -2458,9 +2480,15 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> playSong(Song song, {List<Song>? queue, String? queueTitle,
-      PlaybackOrigin? origin}) => _soulmateGuest
-      ? (soulmateGuestCommand?.call('track', song: song) ?? Future<void>.value())
-      : _playSong(song, queue: queue, queueTitle: queueTitle, origin: origin);
+      PlaybackOrigin? origin}) {
+    if (_soulmateGuest) {
+      PlaybackStartDiagnostics.instance.unavailableSelection(
+          'Remote guest selection; local timing not available');
+      return soulmateGuestCommand?.call('track', song: song) ?? Future<void>.value();
+    }
+    return _playSong(song, queue: queue, queueTitle: queueTitle, origin: origin,
+        explicitSelection: true);
+  }
 
   /// An external verified link selects its exact recording in the existing
   /// player, but never starts audio or overrides a Soulmate guest session.
@@ -2475,7 +2503,8 @@ class PlayerManager extends ChangeNotifier {
   Future<void> playQueueItem(int index) async {
     if (_soulmateGuest) return;
     if (index < 0 || index >= _queue.length) return;
-    await _playSong(_queue[index], queue: _queue, queueTitle: _queueTitle);
+    await _playSong(_queue[index], queue: _queue, queueTitle: _queueTitle,
+        explicitSelection: true);
   }
 
   final lossless = LosslessUpgrade();
@@ -2734,12 +2763,13 @@ class PlayerManager extends ChangeNotifier {
     if (cached == null || request != _playbackRequest) return null;
     _useCachedSource(cached.uri);
     try {
-      final duration = await _audioPlayer
-          .setAudioSource(
-            AudioSource.uri(cached.uri, tag: item),
-            initialPosition: position,
-          )
-          .timeout(const Duration(seconds: 4));
+      final duration = await PlaybackStartDiagnostics.instance.prepare(
+          request, () => _audioPlayer
+              .setAudioSource(
+                AudioSource.uri(cached.uri, tag: item),
+                initialPosition: position,
+              )
+              .timeout(const Duration(seconds: 4)));
       if (request != _playbackRequest) return null;
       if (!_looksTruncated(song, duration)) return cached;
     } catch (_) {
@@ -2763,12 +2793,20 @@ class PlayerManager extends ChangeNotifier {
     bool startPlaying = true,
     String? seekCacheVariant,
     bool discardOutgoing = false,
+    bool explicitSelection = false,
   }) async {
     bool allowed(Song item) => AiCatalogPolicy.allowsPlayback(item,
         automatic: _autoPlayTracks.contains(item) ||
             origin?.type == OriginType.quickPicks ||
             origin?.type == OriginType.mix || origin?.type == OriginType.catalogMix);
-    if (!allowed(song)) return;
+    final probe = PlaybackStartDiagnostics.instance;
+    if (!allowed(song)) {
+      if (explicitSelection) {
+        probe.unavailableSelection('Selection rejected by existing playback policy');
+      }
+      return;
+    }
+    probe.begin(_playbackRequest + 1, explicitSelection: explicitSelection);
     if (queue != null && queue.any((item) => !allowed(item))) {
       queue = queue.where(allowed).toList();
     }
@@ -2789,6 +2827,7 @@ class PlayerManager extends ChangeNotifier {
     _automaticUpgrade = false;
     final request = ++_playbackRequest;
     if (song.isYouTube && !song.isYouTubeMusic) {
+      probe.cancel('Unsupported playback route');
       await pausePlayback();
       if (request != _playbackRequest) return;
       _recordHistory(song);
@@ -2885,6 +2924,7 @@ class PlayerManager extends ChangeNotifier {
     _retryAttempt = retryAttempt;
     if (retryAttempt == 0 && !reuseCurrent) {
       _recordedCurrentTrack = false;
+      _recordedListeningStart = false;
       _lyrics = const LyricsResult();
       LyricsMeaningService.instance.invalidateTrack();
       // With all providers disabled, only a saved offline lyric can be loaded.
@@ -2912,16 +2952,20 @@ class PlayerManager extends ChangeNotifier {
         await _audioPlayer.pause();
       }
       if (request != _playbackRequest) return;
+      probe.landmark(request, StartupMilestone.outgoingPaused);
       // Normally the local write finishes before source selection. A stalled
       // preference store must not turn this into an unbounded audio load;
       // leave its serialized checkpoint queued rather than reordering writes.
       await selectionCheckpoint.timeout(const Duration(seconds: 1),
           onTimeout: () {});
       if (request != _playbackRequest) return;
+      probe.landmark(request, StartupMilestone.selectionCheckpoint);
+      probe.resolverStart(request);
       if (!_downloadsReady) {
         await _downloadService.ready;
       }
       if (request != _playbackRequest) return;
+      probe.landmark(request, StartupMilestone.downloadsReady);
       final savedDownload = _downloadService.downloadedSongFor(song);
       var localOverride = savedDownload?.audioUrl;
 
@@ -2938,11 +2982,13 @@ class PlayerManager extends ChangeNotifier {
       // A validated catalog entry is opened directly. The native source open
       // is the validity check; no per-tap network or file existence probe.
       if (localOverride != null) {
+        probe.attemptingSource(request, StartupSource.local);
         final localSource = localOverride.startsWith('/')
             ? AudioSource.file(localOverride, tag: mediaItem)
             : AudioSource.uri(Uri.parse(localOverride), tag: mediaItem);
         try {
-          await _audioPlayer.setAudioSource(localSource, initialPosition: startPosition);
+          await probe.prepare(request, () =>
+              _audioPlayer.setAudioSource(localSource, initialPosition: startPosition));
           if (request != _playbackRequest) return;
           _playingDownload = true;
           streamSource = 'Downloaded Offline';
@@ -2972,6 +3018,7 @@ class PlayerManager extends ChangeNotifier {
         if (request != _playbackRequest) return;
         _loadedStreamQuality = audioSources.streamQuality;
       }
+      probe.landmark(request, StartupMilestone.audioSettingsReady);
       final lowQuality =
           _dataSaverMode || _loadedStreamQuality == AudioQuality.low;
       final variant = localOverride != null ||
@@ -2984,28 +3031,38 @@ class PlayerManager extends ChangeNotifier {
                   lowQuality ? AudioQuality.low : audioSources.streamQuality,
                   audioSources)
               : 'stream';
+      if (variant != null && PlaybackCache.supported) {
+        probe.attemptingSource(request, StartupSource.cache);
+        probe.landmark(request, StartupMilestone.cacheLookupBegins);
+      }
       final cached = variant == null || !PlaybackCache.supported
           ? null
           : await _loadCachedAudio(
               song, seekCacheVariant ?? variant, mediaItem, startPosition, request);
       if (request != _playbackRequest) return;
+      if (variant != null && PlaybackCache.supported) {
+        probe.landmark(request, StartupMilestone.cacheLookupEnds);
+      }
       ProviderAudio? selected = cached;
 
       if (needsMusicStream && cached == null) {
+        probe.attemptingSource(request, StartupSource.catalog);
         Future<ProviderAudio?> loadYouTube() async {
+          probe.landmark(request, StartupMilestone.catalogCandidateWaitBegins);
           await for (final stream in _youtube.songAudioFormats(
             song.youtubeVideoId,
             lowQuality: lowQuality,
           )) {
             if (request != _playbackRequest) return null;
+            probe.landmark(request, StartupMilestone.catalogFirstCandidateReady);
             try {
-              final loading = _audioPlayer.setAudioSource(
-                AudioSource.uri(stream.uri, tag: mediaItem),
-                initialPosition: startPosition,
-              );
-              final length = await (kIsWeb
-                  ? loading
-                  : loading.timeout(const Duration(seconds: 12)));
+              final length = await probe.prepare(request, () {
+                final loading = _audioPlayer.setAudioSource(
+                  AudioSource.uri(stream.uri, tag: mediaItem),
+                  initialPosition: startPosition,
+                );
+                return kIsWeb ? loading : loading.timeout(const Duration(seconds: 12));
+              });
               if (request != _playbackRequest) return null;
               if (_looksTruncated(song, length)) {
                 _youtube.invalidateAudio(song.youtubeVideoId,
@@ -3041,10 +3098,11 @@ class PlayerManager extends ChangeNotifier {
                   .timeout(const Duration(seconds: 5), onTimeout: () => null);
               if (request != _playbackRequest) return null;
               if (recording != null) {
-                final length = await _audioPlayer.setAudioSource(
-                  recording.audioSource(tag: mediaItem),
-                  initialPosition: startPosition,
-                ).timeout(const Duration(seconds: 4));
+                final length = await probe.prepare(request, () =>
+                    _audioPlayer.setAudioSource(
+                      recording.audioSource(tag: mediaItem),
+                      initialPosition: startPosition,
+                    ).timeout(const Duration(seconds: 4)));
                 if (request != _playbackRequest) return null;
                 if (!_looksTruncated(song, length)) {
                   return (
@@ -3069,12 +3127,11 @@ class PlayerManager extends ChangeNotifier {
           )) {
             if (request != _playbackRequest) return null;
             try {
-              final length = await _audioPlayer
-                  .setAudioSource(
+              final length = await probe.prepare(request, () =>
+                  _audioPlayer.setAudioSource(
                     AudioSource.uri(audio.uri, tag: mediaItem),
                     initialPosition: startPosition,
-                  )
-                  .timeout(const Duration(seconds: 4));
+                  ).timeout(const Duration(seconds: 4)));
               if (request != _playbackRequest) return null;
               if (_looksTruncated(song, length)) continue;
               return audio;
@@ -3093,10 +3150,14 @@ class PlayerManager extends ChangeNotifier {
           isCurrent: () => request == _playbackRequest,
         );
         if (request != _playbackRequest) return;
+        probe.landmark(request, StartupMilestone.catalogCandidatesFinished);
         if (selected == null) {
           throw StateError('No usable audio stream was available');
         }
       } else if (cached == null && localOverride == null) {
+        probe.attemptingSource(request,
+            song.isAsset || song.isLocalDevice || song.audioUrl.startsWith('/')
+                ? StartupSource.local : StartupSource.direct);
         final effectiveUrl = song.audioUrl;
         final AudioSource source;
         if (song.isAsset) {
@@ -3106,7 +3167,7 @@ class PlayerManager extends ChangeNotifier {
         } else {
           source = AudioSource.uri(Uri.parse(effectiveUrl), tag: mediaItem);
         }
-        await _audioPlayer.setAudioSource(source, initialPosition: startPosition);
+        await probe.prepare(request, () => _audioPlayer.setAudioSource(source, initialPosition: startPosition));
         if (request != _playbackRequest) return;
         if (variant != null) {
           selected = (
@@ -3121,6 +3182,12 @@ class PlayerManager extends ChangeNotifier {
       }
 
       if (request != _playbackRequest) return;
+      probe.resolverEnd(request, cached != null
+          ? StartupSource.cache
+          : localOverride != null || song.isAsset || song.isLocalDevice ||
+              song.audioUrl.startsWith('/')
+              ? StartupSource.local
+              : needsMusicStream ? StartupSource.catalog : StartupSource.direct);
       _useCachedSource(cached?.uri);
       if (selected != null) {
         streamSource = selected.source;
@@ -3141,6 +3208,7 @@ class PlayerManager extends ChangeNotifier {
       }
       if (request != _playbackRequest) return;
       _hasLoadedTrack = true;
+      if (_audioPlayer.processingState == ProcessingState.ready) probe.ready(request);
       if (_audioPlayer.playing && _audioPlayer.processingState == ProcessingState.ready) {
         _analyticsAudioReady();
       }
@@ -3218,6 +3286,7 @@ class PlayerManager extends ChangeNotifier {
       return;
     }
     try {
+      PlaybackStartDiagnostics.instance.playRequested(request);
       await _audioPlayer.play();
       // Audio activation can return without starting native playback.
       if (request == _playbackRequest && mediaPlaybackRequested &&
@@ -3235,6 +3304,7 @@ class PlayerManager extends ChangeNotifier {
 
   void _handlePlaybackFailure(int request, Song song, {Duration? resumeAt}) {
     if (request != _playbackRequest || _retryTimer != null) return;
+    PlaybackStartDiagnostics.instance.cancel('Playback failed or retrying');
     _analyticsStartup?.finish(success: false, failure: AnalyticsFailure.unknown);
     _analyticsStartup = null;
     _analyticsBuffer?.finish(success: false);
@@ -3625,6 +3695,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> _seekInternal(Duration position) async {
+    PlaybackStartDiagnostics.instance.cancel();
     if (_isLoadingTrack || _currentSong == null) return;
     manualQuality.cancel();
     higherLossy.cancel();
@@ -3656,6 +3727,7 @@ class PlayerManager extends ChangeNotifier {
 
   Future<void> _stopPlayback({bool keepSelection = false,
       bool retainQueue = false, bool discardOutgoing = false}) async {
+    PlaybackStartDiagnostics.instance.cancel();
     _analyticsStartup?.cancel();
     _analyticsStartup = null;
     _analyticsBuffer?.finish(success: false);

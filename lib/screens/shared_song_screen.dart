@@ -141,7 +141,7 @@ class _SharedSongScreenState extends State<SharedSongScreen> {
           const Icon(Icons.music_note_rounded,size:64),
           const SizedBox(height:24),
           Text(song.title,textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
-          Text(song.artist,textAlign:TextAlign.center),
+          Text(song.displayArtist,textAlign:TextAlign.center),
           const SizedBox(height:24),
           FilledButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play song'),
             onPressed:(){

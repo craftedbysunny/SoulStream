@@ -1,0 +1,4 @@
+Google Translate attribution: official Google Cloud documentation graphic, https://docs.cloud.google.com/translate/attribution
+Original image: https://docs.cloud.google.com/static/translate/images/text-attribution.png
+Approved graphic: complete first/top-left full-color powered by Google Translate badge from the original 640x91 RGBA official image. Pixel rectangle (0,0,213,45); all badge marks, white background and whitespace retained without alteration. No recreated mark. The official individual ZIP was HTTP 403.
+Use per https://developers.google.com/ml-kit/language/translation/translation-terms and linked Cloud attribution requirements. Machine translations labeled adjacent to results; disclaimer and official Cloud link available in Legal. On-device only.

@@ -13,9 +13,9 @@ def sharedLinkHost = System.getenv("SOULSTREAM_TRACK_LINKS_HOST") ?: "sunny121-0
 if (!(sharedLinkHost in ["sunny121-099.github.io", "craftedbysunny.github.io"])) {
     throw new GradleException("Unexpected SoulStream track links host")
 }
-def shareHostDefine = (project.findProperty("dart-defines") ?: "").toString().split(",")
+def decodedDartDefines = (project.findProperty("dart-defines") ?: "").toString().split(",")
     .findAll { it }.collect { new String(it.decodeBase64(), "UTF-8") }
-    .find { it.startsWith("SOULSTREAM_TRACK_LINKS_HOST=") }
+def shareHostDefine = decodedDartDefines.find { it.startsWith("SOULSTREAM_TRACK_LINKS_HOST=") }
 if ((shareHostDefine != null && shareHostDefine != "SOULSTREAM_TRACK_LINKS_HOST=" + sharedLinkHost) ||
     (sharedLinkHost != "sunny121-099.github.io" && shareHostDefine == null)) {
     throw new GradleException("Dart and Android SoulStream track links hosts must match")
@@ -23,12 +23,24 @@ if ((shareHostDefine != null && shareHostDefine != "SOULSTREAM_TRACK_LINKS_HOST=
 def isAnalyticsPreview = System.getenv("SOULSTREAM_ANALYTICS_PREVIEW") == "true"
 def isSoulmateTest = System.getenv("SOULSTREAM_SOULMATE_TEST") == "true"
 def isPrivateTestBuild = System.getenv("SOULSTREAM_PRIVATE_TEST_BUILD") == "true"
+def isSolsticePreview = System.getenv("SOULSTREAM_SOLSTICE_PREVIEW") == "true"
 def isOfficialRelease = System.getenv("SOULSTREAM_OFFICIAL_RELEASE") == "true"
-if (isOfficialRelease && (isPreview || isPrivateTestBuild || isSoulmateTest || isAnalyticsPreview || !releaseKeystorePath || project.findProperty("soulstreamLocalAdmin") == "true")) {
+def forbiddenOfficialDartDefines = ["SOULSTREAM_PREVIEW=true", "SOULSTREAM_PRIVATE_TEST_BUILD=true",
+    "SOULSTREAM_PRIVATE_INLINE_PRIMARY_LYRIC_REVIEW=true", "SOULSTREAM_SOLSTICE_PREVIEW=true",
+    "SOULSTREAM_SOULMATE_TEST=true", "SOULSTREAM_ANALYTICS_PREVIEW=true"]
+if (isOfficialRelease && (!decodedDartDefines.contains("SOULSTREAM_OFFICIAL_RELEASE=true") ||
+    decodedDartDefines.any { it in forbiddenOfficialDartDefines })) {
+    throw new GradleException("Official release requires explicit Dart production flag and no private attribution or preview defines")
+}
+if (isOfficialRelease && (isPreview || isPrivateTestBuild || isSoulmateTest || isAnalyticsPreview || isSolsticePreview || !releaseKeystorePath || project.findProperty("soulstreamLocalAdmin") == "true")) {
     throw new GradleException("Official release requires permanent signing and no preview or admin flags")
 }
 if (isSoulmateTest && (!isPrivateTestBuild || !isPreview || !isAnalyticsPreview)) {
     throw new GradleException("Soulmate phone test requires the isolated private Analytics Preview package")
+}
+if (isSolsticePreview && (!isPreview || !isPrivateTestBuild || isAnalyticsPreview ||
+        isSoulmateTest || isOfficialRelease || releaseKeystorePath)) {
+    throw new GradleException("Solstice private preview requires isolated non-analytics debug signing")
 }
 if (isAnalyticsPreview && !isPreview) {
     throw new GradleException("Analytics requires the isolated Preview build")
@@ -106,6 +118,9 @@ android {
             if (isAnalyticsPreview) {
                 applicationIdSuffix = ".preview.analytics"
                 manifestPlaceholders["soulstreamLabel"] = isSoulmateTest ? "SoulStream Private Test" : "SoulStream Analytics Preview"
+            } else if (isSolsticePreview) {
+                applicationIdSuffix = ".preview.solstice"
+                manifestPlaceholders["soulstreamLabel"] = "SoulStream Solstice Preview"
             } else if (isPreview) {
                 // Each hosted runner signs with its own temporary debug key.
                 def attempt = System.getenv("GITHUB_RUN_ATTEMPT") ?: "1"

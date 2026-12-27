@@ -10,6 +10,8 @@ import '../services/app_logo_service.dart';
 import '../services/app_preferences.dart';
 import '../services/soul_color_mode.dart';
 import '../services/lyrics_service.dart';
+import '../services/lyrics_meaning.dart';
+import '../widgets/lyrics_credit.dart';
 import '../services/audio_sources.dart';
 import '../services/navidrome_audio_source.dart';
 import '../services/download_service.dart';
@@ -45,10 +47,12 @@ class SettingsFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduce = MediaQuery.disableAnimationsOf(context) || !AppHaptics().fluidMotion;
+    final reduce =
+        MediaQuery.disableAnimationsOf(context) || !AppHaptics().fluidMotion;
     final text = 'Crafted for $name by Sunny';
     const style = TextStyle(color: Colors.white60, fontSize: 12);
-    const heart = Text('♡', style: TextStyle(color: Colors.white70, fontSize: 15));
+    const heart =
+        Text('♡', style: TextStyle(color: Colors.white70, fontSize: 15));
     return Semantics(
       label: '$text ♡',
       excludeSemantics: true,
@@ -69,7 +73,8 @@ class SettingsFooter extends StatelessWidget {
                 builder: (_, t, child) {
                   final phase = t < .4 ? t / .4 : (1 - t) / .6;
                   return Transform.scale(
-                    scale: 1 + .18 * Curves.easeInOut.transform(phase.clamp(0.0, 1.0)),
+                    scale: 1 +
+                        .18 * Curves.easeInOut.transform(phase.clamp(0.0, 1.0)),
                     child: child,
                   );
                 },
@@ -88,7 +93,8 @@ class ConnectedSettingsFooter extends StatefulWidget {
   const ConnectedSettingsFooter({super.key});
 
   @override
-  State<ConnectedSettingsFooter> createState() => _ConnectedSettingsFooterState();
+  State<ConnectedSettingsFooter> createState() =>
+      _ConnectedSettingsFooterState();
 }
 
 class _ConnectedSettingsFooterState extends State<ConnectedSettingsFooter> {
@@ -220,7 +226,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _navTile(
                   icon: Icons.tune_rounded,
                   title: 'Content Preferences',
-                  subtitle: 'Music-only tracks, Home shelves & video thumbnails',
+                  subtitle:
+                      'Music-only tracks, Home shelves & video thumbnails',
                   onTap: () =>
                       _openPage(context, const _ContentPreferencesPage()),
                 ),
@@ -239,8 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.vibration_rounded,
                   title: 'Feel & Haptics',
                   subtitle: 'Vibration strength and playback feedback',
-                  onTap: () =>
-                      _openPage(context, const _HapticsSettingsPage()),
+                  onTap: () => _openPage(context, const _HapticsSettingsPage()),
                 ),
               ]),
               const SizedBox(height: 22),
@@ -252,8 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: PlaybackCache.supported
                       ? 'Cache limit: ${_cacheLabel(cache.limitMb)} · ${_formatBytes(cache.usedBytes)} used'
                       : 'Manage image cache',
-                  onTap: () =>
-                      _openPage(context, const _StorageSettingsPage()),
+                  onTap: () => _openPage(context, const _StorageSettingsPage()),
                 ),
                 _navTile(
                   icon: Icons.recommend_outlined,
@@ -266,7 +271,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.privacy_tip_outlined,
                   title: 'Privacy & analytics',
                   subtitle: 'Optional usage statistics & local consent',
-                  onTap: () => _openPage(context, const AnalyticsPrivacyScreen()),
+                  onTap: () =>
+                      _openPage(context, const AnalyticsPrivacyScreen()),
                 ),
                 _navTile(
                   icon: Icons.more_horiz_rounded,
@@ -320,9 +326,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildSearchResults(BuildContext context, String q) {
     final matches = SettingsRegistry.search(q);
-    final showSoulmate = SoulmateConfigScope.maybeControllerOf(context) != null &&
-        SoulmateEntry.matchesQuery(q);
-    final showAccount = <String>['account','accounts','spotify','youtube music','youtube','sign in','sign out','login'].any((word) => word.contains(q));
+    final showSoulmate =
+        SoulmateConfigScope.maybeControllerOf(context) != null &&
+            SoulmateEntry.matchesQuery(q);
+    final showAccount = <String>[
+      'account',
+      'accounts',
+      'spotify',
+      'youtube music',
+      'youtube',
+      'sign in',
+      'sign out',
+      'login'
+    ].any((word) => word.contains(q));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 175),
@@ -341,10 +357,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           )
         else
           _settingsCard([
-            if (showAccount) _navTile(icon: Icons.account_circle_outlined, title: 'Account',
-                subtitle: 'Spotify & YouTube Music', onTap: () => _openPage(context, const _AccountSettingsPage())),
+            if (showAccount)
+              _navTile(
+                  icon: Icons.account_circle_outlined,
+                  title: 'Account',
+                  subtitle: 'Spotify & YouTube Music',
+                  onTap: () =>
+                      _openPage(context, const _AccountSettingsPage())),
             if (showSoulmate) const SoulmateEntry(),
-          for (final entry in matches)
+            for (final entry in matches)
               _navTile(
                 icon: _iconForCategory(entry.category),
                 title: entry.title,
@@ -423,65 +444,68 @@ class _AccountSettingsPage extends StatelessWidget {
     return _SettingsSubPageScaffold(
       title: 'Account',
       listenable: Listenable.merge([ytmAuth, PlayerManager()]),
-      childrenBuilder: (context) => [_settingsCard([
-                const SpotifyAccountTile(),
-                ListTile(
-                  leading: const Icon(Icons.account_circle_outlined,
-                      color: Colors.white),
-                  title: const Text('YouTube Music',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text(
-                    ytmAuth.isSignedIn
-                        ? (ytmAuth.accountName.isNotEmpty
-                            ? 'Signed in as ${ytmAuth.accountName}'
-                            : 'Signed in')
-                        : 'Not signed in — tap to sign in',
-                    style: const TextStyle(color: Colors.white54),
-                  ),
-                  trailing: ytmAuth.isSignedIn
-                      ? TextButton(
-                          onPressed: () async {
-                            await ytmAuth.signOut();
-                            await WebViewCookieManager().clearCookies();
-                          },
-                          child: const Text('Sign out'),
-                        )
-                      : const Icon(Icons.chevron_right_rounded,
-                          color: Colors.white54),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<bool>(
-                      builder: (_) => const YouTubeMusicSignInScreen(),
-                    ),
-                  ),
-                ),
-                if (ytmAuth.isSignedIn) ...[
-                  SwitchListTile(
-                    key: const Key('ytm_liked_songs_consent'),
-                    title: const Text('Sync YouTube Music liked songs'),
-                    subtitle: const Text('Show account likes alongside device favorites. Turning this off removes only the account view.'),
-                    value: ytmAuth.likedSongsImportEnabled,
-                    onChanged: (enabled) async {
-                      try {
-                        await ytmAuth.setLikedSongsImportEnabled(enabled);
-                        if (enabled) await PlayerManager().syncYouTubeLikes();
-                      } catch (_) {
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Could not save liked songs permission.')));
-                      }
+      childrenBuilder: (context) => [
+        _settingsCard([
+          const SpotifyAccountTile(),
+          ListTile(
+            leading:
+                const Icon(Icons.account_circle_outlined, color: Colors.white),
+            title: const Text('YouTube Music',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              ytmAuth.isSignedIn
+                  ? (ytmAuth.accountName.isNotEmpty
+                      ? 'Signed in as ${ytmAuth.accountName}'
+                      : 'Signed in')
+                  : 'Not signed in — tap to sign in',
+              style: const TextStyle(color: Colors.white54),
+            ),
+            trailing: ytmAuth.isSignedIn
+                ? TextButton(
+                    onPressed: () async {
+                      await ytmAuth.signOut();
+                      await WebViewCookieManager().clearCookies();
                     },
-                  ),
-                  if (ytmAuth.likedSongsImportEnabled) ListTile(
-                    title: const Text('Liked songs sync details'),
-                    subtitle: Text(PlayerManager().youtubeLikesDiagnostics ??
-                        (PlayerManager().isSyncingYouTubeLikes ? 'Reading account likes…' : 'Waiting for sync')),
-                    trailing: IconButton(
-                      tooltip: 'Refresh account liked songs',
-                      onPressed: PlayerManager().isSyncingYouTubeLikes ? null : PlayerManager().syncYouTubeLikes,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ),
-                ],
-      ])],
+                    child: const Text('Sign out'),
+                  )
+                : const Icon(Icons.chevron_right_rounded,
+                    color: Colors.white54),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<bool>(
+                builder: (_) => const YouTubeMusicSignInScreen(),
+              ),
+            ),
+          ),
+          if (ytmAuth.isSignedIn) ...[
+            SwitchListTile(
+              key: const Key('ytm_liked_songs_consent'),
+              title: const Text('Sync YouTube Music liked songs'),
+              subtitle: const Text(
+                  'Automatically sync music likes alongside device favorites. Turning this off stops sync and removes only the account view.'),
+              value: ytmAuth.likedSongsImportEnabled,
+              onChanged: (enabled) async {
+                try {
+                  await ytmAuth.setLikedSongsImportEnabled(enabled);
+                  if (enabled) await PlayerManager().syncYouTubeLikes();
+                } catch (_) {
+                  if (context.mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content:
+                            Text('Could not save liked songs permission.')));
+                }
+              },
+            ),
+            if (ytmAuth.likedSongsImportEnabled)
+              ListTile(
+                title: const Text('Liked songs sync details'),
+                subtitle: Text(PlayerManager().youtubeLikesDiagnostics ??
+                    (PlayerManager().isSyncingYouTubeLikes
+                        ? 'Reading account likes…'
+                        : 'Waiting for sync')),
+              ),
+          ],
+        ])
+      ],
     );
   }
 }
@@ -513,7 +537,8 @@ class _SourcesSettingsPage extends StatelessWidget {
             ),
           if (audioSources.supportsPersonalLossless)
             ListTile(
-              leading: const Icon(Icons.library_music_outlined, color: Colors.white),
+              leading:
+                  const Icon(Icons.library_music_outlined, color: Colors.white),
               title: const Text('Navidrome / OpenSubsonic',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -646,7 +671,8 @@ class _SourcesSettingsPage extends StatelessWidget {
             onChanged: (value) => input = value,
             validator: (value) {
               final address = value?.trim() ?? '';
-              if (address.isEmpty || AudioSources.parseEndpoint(address) != null) {
+              if (address.isEmpty ||
+                  AudioSources.parseEndpoint(address) != null) {
                 return null;
               }
               return 'Enter an HTTPS URL or localhost address.';
@@ -660,7 +686,8 @@ class _SourcesSettingsPage extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () {
-              if (form.currentState!.validate()) Navigator.of(context).pop(true);
+              if (form.currentState!.validate())
+                Navigator.of(context).pop(true);
             },
             child: const Text('Save'),
           ),
@@ -681,12 +708,14 @@ class _DownloadsSettingsPage extends StatelessWidget {
     final downloads = DownloadService();
     return _SettingsSubPageScaffold(
       title: 'Downloads',
-      listenable: Listenable.merge([downloads, PlayerManager(), AppPreferences.instance]),
+      listenable: Listenable.merge(
+          [downloads, PlayerManager(), AppPreferences.instance]),
       childrenBuilder: (context) => [
         _settingsCard([
           const AudioQualityTile(forDownloads: true),
           SwitchListTile(
-            secondary: const Icon(Icons.sd_storage_rounded, color: Colors.white),
+            secondary:
+                const Icon(Icons.sd_storage_rounded, color: Colors.white),
             title: const Text('Save to your storage device',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: const Text(
@@ -709,11 +738,12 @@ class _DownloadsSettingsPage extends StatelessWidget {
               style: TextStyle(color: Colors.white54),
             ),
             value: downloads.wifiOnly,
-            onChanged: (v) => _runToggleAction(context, () => downloads.setWifiOnly(v)),
+            onChanged: (v) =>
+                _runToggleAction(context, () => downloads.setWifiOnly(v)),
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.favorite_outline_rounded,
-                color: Colors.white),
+            secondary:
+                const Icon(Icons.favorite_outline_rounded, color: Colors.white),
             title: const Text('Download liked songs',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: const Text(
@@ -830,7 +860,8 @@ class _ContentPreferencesPage extends StatelessWidget {
             settingId: 'content_prefer_music_only',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.music_note_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.music_note_rounded, color: Colors.white),
               title: const Text('Prefer music-only version',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text(
@@ -838,7 +869,9 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.preferMusicOnlyVersion,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setPreferMusicOnlyVersion(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setPreferMusicOnlyVersion(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
@@ -853,8 +886,9 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.preferOriginalRecordings,
-              onChanged: (v) => _runToggleAction(context,
-                  () => prefs.setPreferOriginalRecordings(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setPreferOriginalRecordings(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
@@ -869,14 +903,17 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.hideRecents,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setHideRecents(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setHideRecents(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
             settingId: 'content_hide_videos_from_home',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.videocam_off_outlined, color: Colors.white),
+              secondary:
+                  const Icon(Icons.videocam_off_outlined, color: Colors.white),
               title: const Text('Hide videos from Home',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text(
@@ -884,14 +921,17 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.hideVideosFromHome,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setHideVideosFromHome(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setHideVideosFromHome(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
             settingId: 'content_hide_top_picks',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.star_border_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.star_border_rounded, color: Colors.white),
               title: const Text('Hide Top Picks for You',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text(
@@ -899,7 +939,9 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.hideTopPicks,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setHideTopPicks(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setHideTopPicks(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
@@ -914,14 +956,17 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.hideFindYourMood,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setHideFindYourMood(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setHideFindYourMood(v),
+                  readError: () => prefs.saveError),
             ),
           ),
           _HighlightableSetting(
             settingId: 'content_square_video_thumbnails',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.crop_square_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.crop_square_rounded, color: Colors.white),
               title: const Text('Square video thumbnails',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text(
@@ -929,7 +974,9 @@ class _ContentPreferencesPage extends StatelessWidget {
                 style: TextStyle(color: Colors.white54),
               ),
               value: prefs.squareVideoThumbnails,
-              onChanged: (v) => _runToggleAction(context, () => prefs.setSquareVideoThumbnails(v), readError: () => prefs.saveError),
+              onChanged: (v) => _runToggleAction(
+                  context, () => prefs.setSquareVideoThumbnails(v),
+                  readError: () => prefs.saveError),
             ),
           ),
         ]),
@@ -954,7 +1001,9 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
     unawaited(PlayerManager().syncPlaybackEngine());
   }
 
-  String _freqLabel(int hz) => hz >= 1000 ? '${hz ~/ 1000 == hz / 1000 ? (hz ~/ 1000) : (hz / 1000).toStringAsFixed(1)}k' : '$hz';
+  String _freqLabel(int hz) => hz >= 1000
+      ? '${hz ~/ 1000 == hz / 1000 ? (hz ~/ 1000) : (hz / 1000).toStringAsFixed(1)}k'
+      : '$hz';
 
   String _automixModeTitle(AutomixPerformanceMode mode) {
     switch (mode) {
@@ -977,7 +1026,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
     );
   }
 
-  Widget _playback(BuildContext context, PlayerManager player, AppPreferences prefs) {
+  Widget _playback(
+      BuildContext context, PlayerManager player, AppPreferences prefs) {
     final effective = player.effectivePlaybackState;
     final route = player.audioRoute;
     final highlightId = widget.highlightId;
@@ -1011,43 +1061,57 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
     return _SettingsSubPageScaffold(
       title: 'Playback',
       childrenBuilder: (context) => [
-        if (player.applyingSettings) const LinearProgressIndicator(minHeight: 2),
+        if (player.applyingSettings)
+          const LinearProgressIndicator(minHeight: 2),
         if (prefs.saveError ?? player.settingsError case final String message)
-          Padding(padding: const EdgeInsets.all(10),
-            child: Text(message, style: const TextStyle(color: Colors.amberAccent))),
-              _sectionHeader('AUDIO QUALITY'),
-              _settingsCard([
-                _HighlightableSetting(settingId: 'sources_servers', highlightId: highlightId, child: ListTile(
-                  leading: const Icon(Icons.extension_outlined,
-                      color: Colors.white),
-                  title: const Text('Sources',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text(
-                    'Where audio comes from and configured servers',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded,
-                      color: Colors.white54),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _SourcesSettingsPage())),
-                )),
-                _HighlightableSetting(settingId: 'streaming_quality', highlightId: highlightId,
-                  child: const AudioQualityTile()),
-                _HighlightableSetting(settingId: 'downloads_quality', highlightId: highlightId,
-                  child: const AudioQualityTile(forDownloads: true)),
-                _HighlightableSetting(settingId: 'sources_data_saver', highlightId: highlightId, child: SwitchListTile(
-                  secondary: const Icon(Icons.data_saver_on_outlined,
-                      color: Colors.white),
-                  title: const Text('Data saver',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text(
-                    'Use lower-bitrate audio and skip preloading',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                  value: player.dataSaverMode,
-                  onChanged: (_) => player.toggleDataSaverMode(),
-                )),
-              ]),
-              const SizedBox(height: 22),
+          Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(message,
+                  style: const TextStyle(color: Colors.amberAccent))),
+        _sectionHeader('AUDIO QUALITY'),
+        _settingsCard([
+          _HighlightableSetting(
+              settingId: 'sources_servers',
+              highlightId: highlightId,
+              child: ListTile(
+                leading:
+                    const Icon(Icons.extension_outlined, color: Colors.white),
+                title: const Text('Sources',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text(
+                  'Where audio comes from and configured servers',
+                  style: TextStyle(color: Colors.white54),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded,
+                    color: Colors.white54),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const _SourcesSettingsPage())),
+              )),
+          _HighlightableSetting(
+              settingId: 'streaming_quality',
+              highlightId: highlightId,
+              child: const AudioQualityTile()),
+          _HighlightableSetting(
+              settingId: 'downloads_quality',
+              highlightId: highlightId,
+              child: const AudioQualityTile(forDownloads: true)),
+          _HighlightableSetting(
+              settingId: 'sources_data_saver',
+              highlightId: highlightId,
+              child: SwitchListTile(
+                secondary: const Icon(Icons.data_saver_on_outlined,
+                    color: Colors.white),
+                title: const Text('Data saver',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text(
+                  'Use lower-bitrate audio and skip preloading',
+                  style: TextStyle(color: Colors.white54),
+                ),
+                value: player.dataSaverMode,
+                onChanged: (_) => player.toggleDataSaverMode(),
+              )),
+        ]),
+        const SizedBox(height: 22),
         _sectionHeader('AUDIO OUTPUT & HARDWARE'),
         _settingsCard([
           _HighlightableSetting(
@@ -1065,7 +1129,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                   const SizedBox(height: 6),
                   Text(
                     'Active route: ${route.deviceName} (${route.routeType.name})',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                    style:
+                        const TextStyle(color: Colors.white70, fontSize: 12.5),
                   ),
                   const SizedBox(height: 10),
                   SegmentedButton<String>(
@@ -1088,8 +1153,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                   const SizedBox(height: 10),
                   Text(
                     'Selected: $selectedPrecisionLabel\n'
-                'Actual verified output: $verifiedOutputLabel${effective.outputPrecisionReason != null ? '\n${effective.outputPrecisionReason}' : ''}\n'
-                '${player.precisionStatus}',
+                    'Actual verified output: $verifiedOutputLabel${effective.outputPrecisionReason != null ? '\n${effective.outputPrecisionReason}' : ''}\n'
+                    '${player.precisionStatus}',
                     style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
@@ -1104,7 +1169,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
               title: const Text('Prefer USB DAC',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
-                player.usbStatus ?? 'Current route · ${route.deviceName} (${route.routeType.name})',
+                player.usbStatus ??
+                    'Current route · ${route.deviceName} (${route.routeType.name})',
                 style: const TextStyle(color: Colors.white54),
               ),
               value: prefs.preferUsbDac,
@@ -1117,7 +1183,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_bit_perfect',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.high_quality_outlined, color: Colors.white),
+              secondary:
+                  const Icon(Icons.high_quality_outlined, color: Colors.white),
               title: const Text('Bit-perfect output',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1138,7 +1205,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_loudness_normalization',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.graphic_eq_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.graphic_eq_rounded, color: Colors.white),
               title: const Text('Loudness normalization',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1157,7 +1225,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_disable_loudness_on_speaker',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.speaker_phone_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.speaker_phone_rounded, color: Colors.white),
               title: const Text('Disable on phone speaker',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1192,7 +1261,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                             children: [
                               Text('Crossfade',
                                   style: TextStyle(
-                                      fontWeight: FontWeight.w600, fontSize: 15)),
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15)),
                               Text('Blends one track into the next',
                                   style: TextStyle(
                                       color: Colors.white54, fontSize: 12.5)),
@@ -1224,7 +1294,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
                         effective.crossfadeReason!,
-                        style: const TextStyle(color: Colors.amberAccent, fontSize: 12),
+                        style: const TextStyle(
+                            color: Colors.amberAccent, fontSize: 12),
                       ),
                     ),
                 ],
@@ -1235,12 +1306,12 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_automix',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.auto_awesome_rounded, color: Colors.white),
               title: const Text('Automix [Beta]',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
-                effective.automixReason ??
-                    'Off · beat-matched transitions',
+                effective.automixReason ?? 'Off · beat-matched transitions',
                 style: const TextStyle(color: Colors.white54),
               ),
               value: prefs.automixEnabled,
@@ -1250,7 +1321,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             ),
           ),
           ListTile(
-            leading: const Icon(Icons.model_training_rounded, color: Colors.white),
+            leading:
+                const Icon(Icons.model_training_rounded, color: Colors.white),
             title: const Text('Automix model',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
@@ -1273,7 +1345,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                   const SizedBox(height: 4),
                   Text(
                     'Saved for a compatible model · ${activeAutomixMode.maxWorkers} worker${activeAutomixMode.maxWorkers == 1 ? '' : 's'} · ${activeAutomixMode.lookAheadSeconds}s look-ahead · ${activeAutomixMode.allowMetered ? 'Metered allowed' : 'Wi-Fi only'}',
-                    style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 12.5),
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -1306,11 +1379,13 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_skip_silence',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.volume_off_outlined, color: Colors.white),
+              secondary:
+                  const Icon(Icons.volume_off_outlined, color: Colors.white),
               title: const Text('Skip silence',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
-                effective.skipSilenceReason ?? 'Trim quiet gaps between phrases',
+                effective.skipSilenceReason ??
+                    'Trim quiet gaps between phrases',
                 style: const TextStyle(color: Colors.white54),
               ),
               value: player.skipSilence,
@@ -1323,7 +1398,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_fade_out_on_pause',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.nights_stay_outlined, color: Colors.white),
+              secondary:
+                  const Icon(Icons.nights_stay_outlined, color: Colors.white),
               title: const Text('Fade out before pausing',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1345,7 +1421,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_spatial_audio',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.surround_sound_outlined, color: Colors.white),
+              secondary: const Icon(Icons.surround_sound_outlined,
+                  color: Colors.white),
               title: const Text('Spatial audio',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1362,7 +1439,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
             settingId: 'playback_dolby_atmos',
             highlightId: highlightId,
             child: SwitchListTile(
-              secondary: const Icon(Icons.spatial_audio_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.spatial_audio_rounded, color: Colors.white),
               title: const Text('Dolby Atmos',
                   style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -1388,8 +1466,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                     : (effective.eqReason ?? 'Off · 7-band EQ, tone & balance'),
                 style: const TextStyle(color: Colors.white54),
               ),
-              trailing:
-                  const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: Colors.white54),
               onTap: () => _showEqualizerSheet(context, player),
             ),
           ),
@@ -1419,8 +1497,7 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                       for (final speed in speeds)
                         ChoiceChip(
                           label: Text('${speed}x'),
-                          selected:
-                              (player.playbackSpeed - speed).abs() < 0.01,
+                          selected: (player.playbackSpeed - speed).abs() < 0.01,
                           selectedColor: Colors.white,
                           backgroundColor: const Color(0xFF1D1D24),
                           labelStyle: TextStyle(
@@ -1452,8 +1529,8 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
                         : '${(player.sleepRemaining!.inSeconds + 59) ~/ 60} min remaining',
                 style: const TextStyle(color: Colors.white54),
               ),
-              trailing:
-                  const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: Colors.white54),
               onTap: () => _showSleepTimerSheet(context, player),
             ),
           ),
@@ -1816,8 +1893,12 @@ class _AppearanceSettingsPage extends StatelessWidget {
     return _SettingsSubPageScaffold(
       title: 'Appearance',
       listenable: Listenable.merge([
-        atmosphere, atmosphere.clockFormat, player, AppHaptics(),
-        LyricsSourcesConfig.instance, prefs,
+        atmosphere,
+        atmosphere.clockFormat,
+        player,
+        AppHaptics(),
+        LyricsSourcesConfig.instance,
+        prefs,
       ]),
       childrenBuilder: (context) => [
         _settingsCard([const SoulColorModeTile()]),
@@ -1826,10 +1907,12 @@ class _AppearanceSettingsPage extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.layers_outlined, color: Colors.white),
             title: const Text('Liquid Glass'),
-            subtitle: const Text('Add an Apple-inspired glass finish to the mini-player and navigation.'),
+            subtitle: const Text(
+                'Add an Apple-inspired glass finish to the mini-player and navigation.'),
             value: prefs.liquidGlass,
             onChanged: (value) => _runToggleAction(
-              context, () => prefs.setLiquidGlass(value),
+              context,
+              () => prefs.setLiquidGlass(value),
               readError: () => prefs.saveError,
             ),
           ),
@@ -1837,20 +1920,25 @@ class _AppearanceSettingsPage extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.speed_rounded, color: Colors.white),
               title: const Text('Better performance for glass'),
-              subtitle: const Text('Use no live blur, or a lighter taper with Progressive blur.'),
+              subtitle: const Text(
+                  'Use no live blur, or a lighter taper with Progressive blur.'),
               value: prefs.glassPerformance,
               onChanged: (value) => _runToggleAction(
-                context, () => prefs.setGlassPerformance(value),
+                context,
+                () => prefs.setGlassPerformance(value),
                 readError: () => prefs.saveError,
               ),
             ),
             SwitchListTile(
-              secondary: const Icon(Icons.gradient_rounded, color: Colors.white),
+              secondary:
+                  const Icon(Icons.gradient_rounded, color: Colors.white),
               title: const Text('Progressive blur'),
-              subtitle: const Text('Keep the glass edge clear and gradually blur toward the center.'),
+              subtitle: const Text(
+                  'Keep the glass edge clear and gradually blur toward the center.'),
               value: prefs.glassProgressiveBlur,
               onChanged: (value) => _runToggleAction(
-                context, () => prefs.setGlassProgressiveBlur(value),
+                context,
+                () => prefs.setGlassProgressiveBlur(value),
                 readError: () => prefs.saveError,
               ),
             ),
@@ -1858,20 +1946,25 @@ class _AppearanceSettingsPage extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.crop_free_rounded, color: Colors.white),
             title: const Text('Full-screen cover art'),
-            subtitle: const Text('Fill the player edge to edge instead of showing a square cover.'),
+            subtitle: const Text(
+                'Fill the player edge to edge instead of showing a square cover.'),
             value: prefs.fullScreenCoverArt,
             onChanged: (value) => _runToggleAction(
-              context, () => prefs.setFullScreenCoverArt(value),
+              context,
+              () => prefs.setFullScreenCoverArt(value),
               readError: () => prefs.saveError,
             ),
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.collections_outlined, color: Colors.white),
+            secondary:
+                const Icon(Icons.collections_outlined, color: Colors.white),
             title: const Text('Full-screen album & playlist artwork'),
-            subtitle: const Text('Show edge-to-edge cover art on album and playlist pages.'),
+            subtitle: const Text(
+                'Show edge-to-edge cover art on album and playlist pages.'),
             value: prefs.fullScreenPageArtwork,
             onChanged: (value) => _runToggleAction(
-              context, () => prefs.setFullScreenPageArtwork(value),
+              context,
+              () => prefs.setFullScreenPageArtwork(value),
               readError: () => prefs.saveError,
             ),
           ),
@@ -1881,23 +1974,31 @@ class _AppearanceSettingsPage extends StatelessWidget {
               leading: const Icon(Icons.lyrics_outlined, color: Colors.white),
               title: const Text('Lyrics style',
                   style: TextStyle(fontWeight: FontWeight.w600)),
-              trailing: DropdownButton<LyricsStyle>(
-                value: style,
-                dropdownColor: const Color(0xFF1A1A22),
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final option in LyricsStyle.values)
-                    DropdownMenuItem(value: option, child: Text(option.label)),
-                ],
-                onChanged: (option) {
-                  if (option != null) LyricsAppearance.instance.setStyle(option);
-                },
+              trailing: SizedBox(
+                width: (MediaQuery.sizeOf(context).width * .41)
+                    .clamp(112.0, 170.0),
+                child: DropdownButton<LyricsStyle>(
+                  isExpanded: true,
+                  value: style,
+                  dropdownColor: const Color(0xFF1A1A22),
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final option in LyricsStyle.available)
+                      DropdownMenuItem(
+                          value: option,
+                          child: Text(option.label,
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (option) {
+                    if (option != null)
+                      LyricsAppearance.instance.setStyle(option);
+                  },
+                ),
               ),
             ),
           ),
           ListTile(
-            leading:
-                const Icon(Icons.wb_twilight_rounded, color: Colors.white),
+            leading: const Icon(Icons.wb_twilight_rounded, color: Colors.white),
             title: const Text('Weather & sky preview',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
@@ -1931,8 +2032,8 @@ class _AppearanceSettingsPage extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: const Color(0xFF1D1D24),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.08)),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
                   child: Row(
                     children: [
@@ -1950,24 +2051,24 @@ class _AppearanceSettingsPage extends StatelessWidget {
                               duration: const Duration(milliseconds: 200),
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
-                                color: (atmosphere.effectIntensity -
-                                                level.value)
-                                            .abs() <
-                                        0.05
-                                    ? Colors.white.withValues(alpha: 0.18)
-                                    : Colors.transparent,
+                                color:
+                                    (atmosphere.effectIntensity - level.value)
+                                                .abs() <
+                                            0.05
+                                        ? Colors.white.withValues(alpha: 0.18)
+                                        : Colors.transparent,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               alignment: Alignment.center,
                               child: Text(
                                 level.label,
                                 style: TextStyle(
-                                  color: (atmosphere.effectIntensity -
-                                                  level.value)
-                                              .abs() <
-                                          0.05
-                                      ? Colors.white
-                                      : Colors.white54,
+                                  color:
+                                      (atmosphere.effectIntensity - level.value)
+                                                  .abs() <
+                                              0.05
+                                          ? Colors.white
+                                          : Colors.white54,
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -2035,13 +2136,16 @@ class _AppearanceSettingsPage extends StatelessWidget {
             onChanged: atmosphere.setFunnyErrors,
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.motion_photos_off_outlined, color: Colors.white),
-            title: const Text('Reduce animation', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Tones down transitions and turns off visual effects', style: TextStyle(color: Colors.white54)),
+            secondary: const Icon(Icons.motion_photos_off_outlined,
+                color: Colors.white),
+            title: const Text('Reduce animation',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text(
+                'Keeps the seasonal scenery still and reduces transitions',
+                style: TextStyle(color: Colors.white54)),
             value: !AppHaptics().fluidMotion,
             onChanged: (reduce) {
               AppHaptics().setFluidMotion(!reduce);
-              if (reduce) atmosphere.setEffectIntensity(0.0);
             },
           ),
         ]),
@@ -2049,20 +2153,51 @@ class _AppearanceSettingsPage extends StatelessWidget {
         _sectionHeader('LYRICS'),
         _settingsCard([
           ListTile(
-            leading: const Icon(Icons.format_list_numbered_rounded, color: Colors.white),
-            title: const Text('Lyrics sources', style: TextStyle(fontWeight: FontWeight.w600)),
+            leading: const Icon(Icons.format_list_numbered_rounded,
+                color: Colors.white),
+            title: const Text('Lyrics sources',
+                style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
               () {
                 final enabled = LyricsSourcesConfig.instance.order
                     .where((p) => LyricsSourcesConfig.instance.isEnabled(p))
                     .map((p) => p.label)
                     .toList();
-                return enabled.isEmpty ? 'None enabled' : '${enabled.length} enabled · ${enabled.first} first';
+                return enabled.isEmpty
+                    ? 'None enabled'
+                    : '${enabled.length} enabled · ${enabled.first} first';
               }(),
               style: const TextStyle(color: Colors.white54),
             ),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+            trailing:
+                const Icon(Icons.chevron_right_rounded, color: Colors.white54),
             onTap: () => _showLyricsSourcesSheet(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.translate_rounded, color: Colors.white),
+            title: const Text('Translation recovery',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            trailing:
+                const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+            onTap: () {
+              final player = PlayerManager();
+              showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                        title: const Text('Translation recovery'),
+                        content: SingleChildScrollView(
+                            child: LyricsTranslationRecovery(
+                          currentLyrics: () => player.lyrics,
+                          lyricsChanges: player,
+                          service: LyricsMeaningService.instance,
+                        )),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Close'))
+                        ],
+                      ));
+            },
           ),
         ]),
       ],
@@ -2114,7 +2249,8 @@ void _showLyricsSourcesSheet(BuildContext context) {
                         buildDefaultDragHandles: false,
                         itemCount: config.order.length,
                         onReorderItem: (oldIndex, newIndex) => config.reorder(
-                          oldIndex, newIndex > oldIndex ? newIndex + 1 : newIndex,
+                          oldIndex,
+                          newIndex > oldIndex ? newIndex + 1 : newIndex,
                         ),
                         itemBuilder: (ctx, index) {
                           final p = config.order[index];
@@ -2230,8 +2366,8 @@ class _HapticsSettingsPage extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: const Color(0xFF1D1D24),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.08)),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
                   child: Row(
                     children: [
@@ -2284,8 +2420,8 @@ class _HapticsSettingsPage extends StatelessWidget {
                 : haptics.setTabVibration,
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.favorite_border_rounded,
-                color: Colors.white),
+            secondary:
+                const Icon(Icons.favorite_border_rounded, color: Colors.white),
             title: const Text('Like & playback vibration',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: const Text(
@@ -2348,14 +2484,17 @@ class _StorageSettingsPage extends StatelessWidget {
                     ],
                   ),
                   Slider(
-                    value: PlaybackCache.limitsMb.indexOf(cache.limitMb).clamp(0, PlaybackCache.limitsMb.length - 1).toDouble(),
+                    value: PlaybackCache.limitsMb
+                        .indexOf(cache.limitMb)
+                        .clamp(0, PlaybackCache.limitsMb.length - 1)
+                        .toDouble(),
                     min: 0,
                     max: (PlaybackCache.limitsMb.length - 1).toDouble(),
                     divisions: PlaybackCache.limitsMb.length - 1,
                     activeColor: Colors.white,
                     inactiveColor: Colors.white24,
-                    onChanged: (v) => cache
-                        .setLimitMb(PlaybackCache.limitsMb[v.round()]),
+                    onChanged: (v) =>
+                        cache.setLimitMb(PlaybackCache.limitsMb[v.round()]),
                   ),
                 ],
               ),
@@ -2431,11 +2570,14 @@ class _RecommendationsSettingsPage extends StatelessWidget {
               style: TextStyle(color: Colors.white54),
             ),
             value: player.personalizedRecommendations,
-            onChanged: (v) => _runToggleAction(context, () => player.setPersonalizedRecommendations(v), readError: () => player.settingsError),
+            onChanged: (v) => _runToggleAction(
+                context, () => player.setPersonalizedRecommendations(v),
+                readError: () => player.settingsError),
           ),
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
             SwitchListTile(
-              secondary: const Icon(Icons.history_outlined, color: Colors.white),
+              secondary:
+                  const Icon(Icons.history_outlined, color: Colors.white),
               title: const Text('Sync listening history to YouTube Music'),
               subtitle: Text(youtube.isSignedIn
                   ? 'Send future YouTube Music tracks you listen to for at least 30 seconds. Uses unofficial sync and may stop working.'
@@ -2443,7 +2585,7 @@ class _RecommendationsSettingsPage extends StatelessWidget {
               value: youtube.historySyncEnabled,
               onChanged: youtube.isSignedIn
                   ? (value) => _runToggleAction(
-                        context, () => youtube.setHistorySyncEnabled(value))
+                      context, () => youtube.setHistorySyncEnabled(value))
                   : null,
             ),
           if (youtube.historySyncEnabled)
@@ -2453,24 +2595,29 @@ class _RecommendationsSettingsPage extends StatelessWidget {
                 final current = report != null &&
                         report.session == youtube.sessionRevision &&
                         report.consent == youtube.historyConsentRevision
-                    ? report : null;
+                    ? report
+                    : null;
                 final message = current?.phase.label ??
                     'Waiting for 30 seconds of a YouTube Music listen.';
                 final code = current?.statusCode;
                 return ListTile(
                   leading: const Icon(Icons.sync_rounded),
                   title: const Text('Last history sync'),
-                  subtitle: Text(code == null ? message : '$message (HTTP $code)'),
+                  subtitle:
+                      Text(code == null ? message : '$message (HTTP $code)'),
                 );
               },
             ),
           ListTile(
-            leading: const Icon(Icons.monitor_heart_outlined, color: Colors.white),
+            leading:
+                const Icon(Icons.monitor_heart_outlined, color: Colors.white),
             title: const Text('Soul AI activity'),
-            subtitle: const Text('Searches, response times and errors for this session'),
+            subtitle: const Text(
+                'Searches, response times and errors for this session'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SoulAiActivityScreen(listening: ListeningContext.instance),
+              builder: (_) =>
+                  SoulAiActivityScreen(listening: ListeningContext.instance),
             )),
           ),
           ListTile(
@@ -2497,12 +2644,14 @@ class _MiscSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return _SettingsSubPageScaffold(
       title: 'Miscellaneous',
-      listenable: Listenable.merge([AppLogoService.currentLogo, AppPreferences.instance]),
+      listenable: Listenable.merge(
+          [AppLogoService.currentLogo, AppPreferences.instance]),
       childrenBuilder: (context) => [
         _sectionHeader('PLAYER'),
         _settingsCard([
           SwitchListTile(
-            secondary: const Icon(Icons.fullscreen_rounded, color: Colors.white),
+            secondary:
+                const Icon(Icons.fullscreen_rounded, color: Colors.white),
             title: const Text(
               'Hide status bar in player',
               style: TextStyle(fontWeight: FontWeight.w600),
@@ -2512,7 +2661,9 @@ class _MiscSettingsPage extends StatelessWidget {
               style: TextStyle(color: Colors.white54),
             ),
             value: AppPreferences.instance.hideStatusBarInPlayer,
-            onChanged: (v) => _runToggleAction(context, () => AppPreferences.instance.setHideStatusBarInPlayer(v), readError: () => AppPreferences.instance.saveError),
+            onChanged: (v) => _runToggleAction(context,
+                () => AppPreferences.instance.setHideStatusBarInPlayer(v),
+                readError: () => AppPreferences.instance.saveError),
           ),
         ]),
         const SizedBox(height: 22),
@@ -2557,29 +2708,49 @@ class _SettingsSubPageScaffold extends StatelessWidget {
         ),
       ),
       // Build all Playback targets so search can reveal even the final row.
-      body: listenable == null ? SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 175),
-        child: Theme(
-          data: _settingsSwitchTheme(context),
-          child: Builder(builder: (context) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: childrenBuilder(context),
-          )),
-        ),
-      ) : ListenableBuilder(
-        listenable: listenable!,
-        builder: (context, _) => Theme(
-          data: _settingsSwitchTheme(context),
-          child: Builder(builder: (context) => ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 175),
-            children: childrenBuilder(context),
-          )),
-        ),
-      ),
+      body: listenable == null
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 175),
+              child: Theme(
+                data: _settingsSwitchTheme(context),
+                child: Builder(
+                    builder: (context) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: childrenBuilder(context),
+                        )),
+              ),
+            )
+          : ListenableBuilder(
+              listenable: listenable!,
+              builder: (context, _) => Theme(
+                data: _settingsSwitchTheme(context),
+                child: Builder(
+                    builder: (context) => ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 175),
+                          children: childrenBuilder(context),
+                        )),
+              ),
+            ),
     );
   }
 }
-Future<void> _runToggleAction(BuildContext context, FutureOr<void> Function() action, {String? Function()? readError}) async { try { await action(); final errorMessage = readError?.call(); if (errorMessage != null && context.mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMessage))); } } catch (error) { if (!context.mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error'))); } }
+
+Future<void> _runToggleAction(
+    BuildContext context, FutureOr<void> Function() action,
+    {String? Function()? readError}) async {
+  try {
+    await action();
+    final errorMessage = readError?.call();
+    if (errorMessage != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(errorMessage)));
+    }
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$error')));
+  }
+}
 
 Widget _sectionHeader(String title) {
   return Padding(
@@ -2611,7 +2782,8 @@ ThemeData _settingsSwitchTheme(BuildContext context) {
           states.contains(WidgetState.disabled)
               ? const Color(0xFF393940)
               : enabledSelected(states)
-                  ? SoulPalette.tone(context, const Color(0xFF246AF5), const Color(0xFF5751BC))
+                  ? SoulPalette.tone(
+                      context, const Color(0xFF246AF5), const Color(0xFF5751BC))
                   : const Color(0xFF55565F)),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       trackOutlineWidth: const WidgetStatePropertyAll(0),
@@ -2642,7 +2814,8 @@ Widget _settingsCard(List<Widget> controls) {
             children: [
               const Positioned.fill(
                 child: DecoratedBox(
-                  decoration: BoxDecoration(gradient: LiquidGlassTreatment.cardTint),
+                  decoration:
+                      BoxDecoration(gradient: LiquidGlassTreatment.cardTint),
                 ),
               ),
               Material(color: Colors.transparent, child: child),
@@ -2652,11 +2825,13 @@ Widget _settingsCard(List<Widget> controls) {
         );
       }
       return Material(
-        color: SoulPalette.tone(context, const Color(0xFF141418), SoulPalette.surface),
+        color: SoulPalette.tone(
+            context, const Color(0xFF141418), SoulPalette.surface),
         shape: RoundedRectangleBorder(
           borderRadius: radius,
-          side: BorderSide(color: Colors.white.withValues(alpha:
-              glass == LiquidGlassTreatment.opaque ? 0.22 : 0.08)),
+          side: BorderSide(
+              color: Colors.white.withValues(
+                  alpha: glass == LiquidGlassTreatment.opaque ? 0.22 : 0.08)),
         ),
         clipBehavior: Clip.antiAlias,
         child: child,

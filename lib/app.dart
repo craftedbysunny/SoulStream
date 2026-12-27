@@ -1,3 +1,4 @@
+import 'widgets/solstice_integration.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -108,8 +109,10 @@ class SoulStreamApp extends StatelessWidget {
           systemNavigationBarContrastEnforced: false,
         ),
         child: _PlaybackErrorOverlay(
-          child: WeatherAtmosphereOverlay(
-            child: child ?? const SizedBox.shrink(),
+          child: SolsticeIntegrationHost(
+            child: WeatherAtmosphereOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       )),
@@ -882,10 +885,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                     AnimatedBuilder(
                       animation: _searchPortalCtrl,
                       child: RepaintBoundary(
-                        child: YouTubeScreen(
-                          key: _searchScreen,
-                          searchFocus: _searchFocus,
-                          onBack: _closeSearch,
+                        child: SolsticeScreenSurface(
+                          list: true,
+                          child: YouTubeScreen(
+                            key: _searchScreen,
+                            searchFocus: _searchFocus,
+                            onBack: _closeSearch,
+                          ),
                         ),
                       ),
                       builder: (context, searchChild) {
@@ -1025,7 +1031,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       child: Navigator(
         key: key,
         observers: observer != null ? [observer] : const [],
-        onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => root),
+        onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) =>
+          SolsticeScreenSurface(list: index == 3, child: root)),
       ),
     );
   }

@@ -16,12 +16,14 @@ class LyricMotionFrame {
     required this.lastActive,
     required this.progress,
     required this.hasEnd,
+    this.end,
   });
 
   final int firstActive;
   final int lastActive;
   final double progress;
   final bool hasEnd;
+  final Duration? end;
 
   bool get hasActive => firstActive >= 0;
 
@@ -40,21 +42,21 @@ class LyricMotionFrame {
     while (first > 0 && words[first - 1].timestamp == words[active].timestamp) {
       first--;
     }
-    if (active + 1 == words.length) {
-      // A terminal word has no independently supplied finish time. Light it
-      // immediately rather than inventing a syllable duration.
+    final end = line.wordEndAt(active);
+    if (end == null) {
       return LyricMotionFrame(
           firstActive: first, lastActive: active, progress: 1, hasEnd: false);
     }
     final start = words[active].timestamp;
-    final micros = (words[active + 1].timestamp - start).inMicroseconds;
+    final micros = (end - start).inMicroseconds;
     final progress =
         ((position - start).inMicroseconds / micros).clamp(0.0, 1.0);
     return LyricMotionFrame(
         firstActive: first,
         lastActive: active,
         progress: progress,
-        hasEnd: true);
+        hasEnd: true,
+        end: end);
   }
 }
 
@@ -145,10 +147,12 @@ class _MotionLyricTextState extends State<MotionLyricText>
     final speed = widget.playbackSpeed.isFinite && widget.playbackSpeed > 0
         ? widget.playbackSpeed.clamp(.1, 5.0)
         : 1.0;
-    final advance = (_bridge.value * bridgeDuration.inMicroseconds * speed).round();
-    final next = widget.line.words[frame.lastActive + 1].timestamp.inMicroseconds;
-    final microseconds = math.min(
-        widget.position.inMicroseconds + advance, next - 1);
+    final advance =
+        (_bridge.value * bridgeDuration.inMicroseconds * speed).round();
+    final next = frame.end!.inMicroseconds;
+    if (widget.position.inMicroseconds >= next) return widget.position;
+    final microseconds =
+        math.min(widget.position.inMicroseconds + advance, next - 1);
     return Duration(microseconds: microseconds);
   }
 
@@ -189,11 +193,16 @@ LyricLine? _matchingTimedLine(LyricLine line) {
     final to = math.min(word.text.length, ending - offset);
     words.add(LyricWord(
       timestamp: word.timestamp,
+      endTimestamp: word.endTimestamp,
       text: from < to ? word.text.substring(from, to) : '',
     ));
     offset += word.text.length;
   }
-  return LyricLine(timestamp: line.timestamp, text: line.text, words: words);
+  return LyricLine(
+      timestamp: line.timestamp,
+      text: line.text,
+      words: words,
+      endTimestamp: line.endTimestamp);
 }
 
 class _MotionLyricFrameText extends StatelessWidget {
@@ -220,6 +229,10 @@ class _MotionLyricFrameText extends StatelessWidget {
     final disabled = reduceMotion || MediaQuery.disableAnimationsOf(context);
     final font = defaults.style.copyWith(
       color: defaults.style.color ?? Colors.white,
+      // Transparent spans inherit any parent shadow unless explicitly cleared.
+      // Kinetic uses one actual active glyph paint, with no ghost or shadow.
+      shadows:
+          mode == LyricMotionMode.kinetic ? const [] : defaults.style.shadows,
       // The player supplies weight, height and size. Neither style changes
       // layout as a word becomes active.
     );
@@ -233,9 +246,11 @@ class _MotionLyricFrameText extends StatelessWidget {
     final frame = LyricMotionFrame.at(timed, position);
     final words = timed.words;
     final bright = font.color!;
-    final muted = bright.withValues(alpha: bright.a * .5);
+    final muted = Color.lerp(bright, Colors.white, .35)!
+        .withValues(alpha: bright.a * .68);
     final activeColor = Color.lerp(bright, accent, .16)!;
-    final animate = !disabled && frame.hasActive && frame.hasEnd;
+    final animate =
+        !disabled && frame.hasActive && frame.hasEnd && frame.progress < 1;
 
     final label = Text.rich(
       TextSpan(
@@ -326,7 +341,7 @@ class MotionLyricPainter extends CustomPainter {
                 text: line.words[i].text,
                 style: i >= frame.firstActive && i <= frame.lastActive
                     ? current
-                    : const TextStyle(color: Colors.transparent),
+                    : const TextStyle(color: Colors.transparent, shadows: []),
               ),
           ],
         ),
@@ -343,7 +358,8 @@ class MotionLyricPainter extends CustomPainter {
     for (var i = 0; i < frame.firstActive; i++) {
       start += line.words[i].text.length;
     }
-    final visibleStart = start + line.words[frame.firstActive].text.length -
+    final visibleStart = start +
+        line.words[frame.firstActive].text.length -
         line.words[frame.firstActive].text.trimLeft().length;
     var end = start;
     for (var i = frame.firstActive; i <= frame.lastActive; i++) {
@@ -379,8 +395,7 @@ class MotionLyricPainter extends CustomPainter {
       if (mode == LyricMotionMode.kinetic) {
         final entrance = (p / .62).clamp(0.0, 1.0);
         final remaining = 1 - entrance;
-        final spring = math.sin(entrance * 2 * math.pi) *
-            remaining * remaining;
+        final spring = math.sin(entrance * 2 * math.pi) * remaining * remaining;
         final sign = frame.firstActive.isEven ? 1.0 : -1.0;
         // Four choreographed entrances keep sequential words from moving
         // identically. They remain deterministic when rewinding a line.
@@ -390,34 +405,16 @@ class MotionLyricPainter extends CustomPainter {
           2 => const Offset(0, .36),
           _ => const Offset(-.25, -.15),
         };
-        final offset = direction * (em * remaining * remaining) +
-            Offset(0, em * .14 * spring);
-        final scale = 1 + .09 * remaining + .05 * spring;
-        final rotation = sign * .064 * remaining * remaining;
-        if (remaining > 0.02) {
-          // A single low-alpha trailing silhouette gives a brief controlled
-          // motion blur/echo rather than repeatedly blurring all the lyrics.
-          final echo = _layout(
-              size,
-              TextStyle(
-                color: Color.lerp(color, accent, .5)!
-                    .withValues(alpha: .16 * remaining),
-                shadows: [
-                  Shadow(
-                    color: accent.withValues(alpha: .24 * remaining),
-                    blurRadius: 4,
-                  ),
-                ],
-              ));
-          try {
-            echo.paint(canvas, offset * 1.8);
-          } finally {
-            echo.dispose();
-          }
-        }
+        // Use one shaped glyph paint at every phase: no dark inherited
+        // shadow or trailing duplicate of transparent/inactive glyphs.
+        // Keep travel inside the measured 4px compact text safety inset.
+        final offset = direction * (em * remaining * remaining * .25) +
+            Offset(0, em * .045 * spring);
+        final scale = 1 + .018 * remaining + .012 * spring;
+        final rotation = sign * .014 * remaining * remaining;
         canvas.save();
-        canvas.translate(bounds.center.dx + offset.dx,
-            bounds.center.dy + offset.dy);
+        canvas.translate(
+            bounds.center.dx + offset.dx, bounds.center.dy + offset.dy);
         canvas.rotate(rotation);
         canvas.scale(scale, scale);
         canvas.translate(-bounds.center.dx, -bounds.center.dy);
@@ -442,9 +439,7 @@ class MotionLyricPainter extends CustomPainter {
             TextStyle(
               foreground: Paint()..shader = sweep,
               shadows: [
-                Shadow(
-                    color: accent.withValues(alpha: .20),
-                    blurRadius: 5),
+                Shadow(color: accent.withValues(alpha: .20), blurRadius: 5),
               ],
             ));
         try {

@@ -51,7 +51,7 @@ Your soundtrack changes with you. Find familiar favorites and new music through 
 | Discover | Listen |
 | :--- | :--- |
 | **Personalized Home & Soul** — Quick Picks, listening-based mixes, mood and regional discovery, and optional weather-aware suggestions. | **Immersive player** — artwork-inspired colors, waveform-style progress, background playback and lock-screen controls. |
-| **Search & explore** — browse songs, artists and albums, and shape recommendations with likes, dislikes and content preferences. | **Lyrics** — synchronized highlighting where available, customizable styling and optional Hinglish display. |
+| **Search & explore** — browse songs, artists and albums, and shape recommendations with likes, dislikes and content preferences. | **Lyrics** — synchronized highlighting where available, customizable styling, optional Hinglish display and on-device English translation powered by [Google Translate](https://cloud.google.com/translate). |
 | **Smart AutoPlay & Shuffle** — discover related tracks while respecting your queue and preferences. | **Playback control** — equalizer, volume, speed, crossfade, sleep timer and Data Saver, depending on device support. |
 | **Soulmate** — share a small listening room by code, with synchronized playback controls when available. | **Audio quality** — choose listening and download quality, see codec and bitrate details, and upgrade when a suitable version is available. |
 | **Accounts & sharing** — optional YouTube Music and Spotify connections, library features and song links. | **Offline listening** — play local music and available downloads, including saved lyrics where supported. |

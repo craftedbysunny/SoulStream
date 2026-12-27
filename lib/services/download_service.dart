@@ -789,6 +789,8 @@ class DownloadService extends ChangeNotifier {
         album: song.album,
         albumId: song.albumId,
         artistId: song.artistId,
+        artistCredits: song.artistCredits,
+        artistIsUploader: song.artistIsUploader,
         imageUrl: song.imageUrl,
         audioUrl: filePath,
         duration: song.duration,

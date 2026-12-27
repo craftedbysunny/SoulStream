@@ -257,9 +257,9 @@ void main() {
     expect(result.provider,LyricsProvider.lrcRed);
     expect(result.syncedLines.single.text,'Blue sky');
     expect(result.requiredCreditLink?.host,'lrc.red');
-    expect(result.compactPreview?.provider,LyricsProvider.youtubeCaptions);
-    expect(result.compactPreview?.syncedLines.single.text,'Exact video line');
-    expect(result.compactPreview?.needsCredit,false);
+    expect(result.compactAlternative?.provider,LyricsProvider.youtubeCaptions);
+    expect(result.compactPreview,isNull,
+        reason:'Exact video alone is not permission to replace credited lyric content');
     await config.toggle(LyricsProvider.youtubeCaptions);
     expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview,isNull,
         reason:'disabled provider must not reappear');

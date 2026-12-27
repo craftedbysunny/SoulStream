@@ -1208,6 +1208,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun isLocalAdminAvailable(): Boolean {
+        if (BuildConfig.OFFICIAL_RELEASE_ENABLED) return false
         val debugBuild = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return debugBuild || BuildConfig.LOCAL_ADMIN_ENABLED
     }

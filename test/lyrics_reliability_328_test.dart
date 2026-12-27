@@ -82,4 +82,28 @@ void main() {
     expect(service.meaningFor(russian,'Привет'),isNull);
     service.dispose();
   });
+  test('empty, failed and unchanged on-device translation never fabricate a meaning; retry recovers', () async {
+    final responses = <Map<Object?, Object?>>[
+      {'status': 'ok', 'lines': ['']},
+      {'status': 'error'},
+      {'status': 'ok', 'lines': ['नमस्ते']},
+      {'status': 'ok', 'lines': ['Hello']},
+    ];
+    final service = LyricsMeaningService(supported:true, cancel: () {},
+      translate: (_) async => responses.removeAt(0));
+    const lyrics = LyricsResult(isSynced:true,
+      syncedLines:[LyricLine(timestamp:Duration(seconds:1),text:'नमस्ते')]);
+    service.use(lyrics,true);
+    for (var i = 0; i < 3; i++) {
+      await Future<void>.delayed(Duration.zero);
+      expect(service.statusFor(lyrics), LyricsMeaningStatus.unavailable);
+      expect(service.meaningFor(lyrics,'नमस्ते'), isNull);
+      service.retry(lyrics);
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(service.statusFor(lyrics), LyricsMeaningStatus.ready);
+    expect(service.meaningFor(lyrics,'नमस्ते'), 'Hello');
+    service.dispose();
+  });
+
 }

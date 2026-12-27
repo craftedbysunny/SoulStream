@@ -136,7 +136,7 @@ void main() {
       id: 'yt_download',
       title: 'Matched Song',
       artist: 'Matched Artist',
-      album: '',
+      album: 'Matched Album',
       imageUrl: '',
       audioUrl: 'https://music.youtube.com/watch?v=12345678901',
       duration: Duration(seconds: 2),
@@ -181,8 +181,8 @@ void main() {
               switch (path) {
                 case '/search':
                   return http.Response('''{"tracks":[
-            {"id":"qobuz:1","title":"Matched Song","artist":"Matched Artist","duration":2},
-            {"id":"tidal:2","title":"Matched Song","artist":"Matched Artist","duration":2}
+            {"id":"qobuz:1","title":"Matched Song","artist":"Matched Artist","album":"Matched Album","duration":2},
+            {"id":"tidal:2","title":"Matched Song","artist":"Matched Artist","album":"Matched Album","duration":2}
           ]}''', 200);
                 case '/stream/qobuz:1':
                   return http.Response(

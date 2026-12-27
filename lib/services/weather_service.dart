@@ -1,10 +1,127 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import '../models/weather_mood.dart';
 import '../models/lake_sky.dart';
 
+enum WeatherIssue {
+  locationDisabled,
+  permissionDenied,
+  locationFixUnavailable,
+  connection,
+  provider,
+  staleReport
+}
+
+/// Device-only location access; tests inject a deterministic implementation.
+class WeatherLocationAccess {
+  const WeatherLocationAccess();
+  Future<bool> enabled() => Geolocator.isLocationServiceEnabled();
+  Future<LocationPermission> permission() => Geolocator.checkPermission();
+  Future<LocationPermission> request() => Geolocator.requestPermission();
+  Future<Position?> lastKnown() => Geolocator.getLastKnownPosition();
+  Future<Position> current() => Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 5)));
+}
+
 class WeatherService {
+  WeatherService(
+      {http.Client? client,
+      WeatherLocationAccess location = const WeatherLocationAccess(),
+      Future<void> Function(Duration)? retryDelay,
+      DateTime Function()? clock})
+      : _request = client?.get ?? http.get,
+        _location = location,
+        _retryDelay = retryDelay ?? ((d) => Future<void>.delayed(d)),
+        _clock = clock ?? DateTime.now;
+  final Future<http.Response> Function(Uri, {Map<String, String>? headers})
+      _request;
+  final WeatherLocationAccess _location;
+  final Future<void> Function(Duration) _retryDelay;
+  final DateTime Function() _clock;
+  WeatherIssue? lastIssue;
+
+  Future<WeatherIssue?> checkAccess({bool promptPermission = false}) async {
+    try {
+      if (!await _location.enabled()) return WeatherIssue.locationDisabled;
+      var permission = await _location.permission();
+      if (permission == LocationPermission.denied && promptPermission) {
+        permission = await _location.request();
+      }
+      return permission == LocationPermission.whileInUse ||
+              permission == LocationPermission.always
+          ? null
+          : WeatherIssue.permissionDenied;
+    } catch (_) {
+      return WeatherIssue.locationFixUnavailable;
+    }
+  }
+
+  bool _validFix(Position? position) {
+    if (position == null ||
+        !position.latitude.isFinite ||
+        !position.longitude.isFinite ||
+        position.latitude.abs() > 90 ||
+        position.longitude.abs() > 180) return false;
+    final age = _clock().difference(position.timestamp);
+    return !age.isNegative && age <= const Duration(minutes: 15);
+  }
+
+  Future<Position?> _findPosition(bool Function() allowed) async {
+    if (!allowed()) return null;
+    Position? cached;
+    // A missing/failed last-known lookup must not abort the live location fix.
+    try {
+      cached = await _location.lastKnown().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!allowed()) return null;
+      try {
+        final fresh =
+            await _location.current().timeout(const Duration(seconds: 5));
+        if (_validFix(fresh)) return fresh;
+      } catch (_) {}
+      if (_validFix(cached)) return cached;
+      if (attempt == 0) {
+        if (!allowed() || await checkAccess() != null) return null;
+        await _retryDelay(const Duration(milliseconds: 350));
+      }
+    }
+    return null;
+  }
+
+  Future<http.Response?> _forecast(Uri uri, bool Function() allowed) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!allowed()) return null;
+      final access = await checkAccess();
+      if (!allowed()) return null;
+      if (access != null) {
+        lastIssue = access;
+        return null;
+      }
+      try {
+        final response =
+            await _request(uri).timeout(const Duration(seconds: 6));
+        if (response.statusCode == 200) return response;
+        lastIssue = WeatherIssue.provider;
+        // Respect rate limits and permanent request errors; only transient
+        // 408/5xx may receive the single bounded retry.
+        if (response.statusCode != 408 && response.statusCode < 500)
+          return null;
+      } on TimeoutException {
+        lastIssue = WeatherIssue.connection;
+      } on http.ClientException {
+        lastIssue = WeatherIssue.connection;
+      } catch (_) {
+        lastIssue = WeatherIssue.connection;
+      }
+      if (attempt == 0) await _retryDelay(const Duration(milliseconds: 350));
+    }
+    return null;
+  }
+
   static const double defaultLat = 24.8333;
   static const double defaultLon = 92.7789;
 
@@ -14,7 +131,7 @@ class WeatherService {
   SkyCoordinates? get sceneCoordinates {
     final fix = _sceneFix;
     if (fix == null) return null;
-    final age = DateTime.now().difference(fix.measured);
+    final age = _clock().difference(fix.measured);
     return age.isNegative || age > const Duration(hours: 6) ? null : fix.value;
   }
 
@@ -25,17 +142,15 @@ class WeatherService {
 
   Future<Map<WeatherMetric, num>> _airQuality(Position position) async {
     try {
-      final response = await http
-          .get(Uri.https(
-            'air-quality-api.open-meteo.com',
-            '/v1/air-quality',
-            {
-              'latitude': position.latitude.toStringAsFixed(1),
-              'longitude': position.longitude.toStringAsFixed(1),
-              'current': 'us_aqi,uv_index',
-            },
-          ))
-          .timeout(const Duration(seconds: 3));
+      final response = await _request(Uri.https(
+        'air-quality-api.open-meteo.com',
+        '/v1/air-quality',
+        {
+          'latitude': position.latitude.toStringAsFixed(1),
+          'longitude': position.longitude.toStringAsFixed(1),
+          'current': 'us_aqi,uv_index',
+        },
+      )).timeout(const Duration(seconds: 3));
       if (response.statusCode == 200) {
         final current = jsonDecode(response.body)['current'];
         if (current is Map) return WeatherMetric.read(current);
@@ -89,29 +204,28 @@ class WeatherService {
   }
 
   Future<WeatherData?> getDetailedWeather(
-      {bool promptPermission = false}) async {
+      {bool promptPermission = false, bool Function()? shouldContinue}) async {
+    final allowed = shouldContinue ?? () => true;
+    if (!allowed()) return null;
+    lastIssue = await checkAccess(promptPermission: promptPermission);
+    if (lastIssue != null) {
+      clearSceneCoordinates();
+      return null;
+    }
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied && promptPermission) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission != LocationPermission.whileInUse &&
-          permission != LocationPermission.always) {
+      final pos = await _findPosition(allowed);
+      if (!allowed()) return null;
+      if (pos == null) {
+        lastIssue = await checkAccess() ?? WeatherIssue.locationFixUnavailable;
         return null;
       }
-      Position? pos = await Geolocator.getLastKnownPosition();
-      try {
-        pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.low,
-            timeLimit: Duration(seconds: 5),
-          ),
-        );
-      } catch (_) {
-        if (pos == null) rethrow;
+      final access = await checkAccess();
+      if (!allowed()) return null;
+      if (access != null) {
+        lastIssue = access;
+        clearSceneCoordinates();
+        return null;
       }
-
       _sceneFix = (
         value: (
           latitude: (pos.latitude * 100).round() / 100,
@@ -129,15 +243,74 @@ class WeatherService {
         'daily': 'sunrise,sunset',
         'timezone': 'auto',
       });
-      final weatherResp =
-          await http.get(weatherUri).timeout(const Duration(seconds: 6));
+      final weatherResp = await _forecast(weatherUri, allowed);
+      if (!allowed()) return null;
+      if (weatherResp == null) return null;
       final geo = await geoFuture;
-      if (weatherResp.statusCode != 200) return null;
 
       final data = jsonDecode(weatherResp.body) as Map<String, dynamic>;
       final current = data['current'] as Map<String, dynamic>?;
-      if (current == null) return null;
+      if (current == null ||
+          current['temperature_2m'] is! num ||
+          current['weather_code'] is! num ||
+          !(current['temperature_2m'] as num).isFinite) {
+        lastIssue = WeatherIssue.provider;
+        return null;
+      }
 
+      final code = (current['weather_code'] as num).toInt();
+      if (!const {
+        0,
+        1,
+        2,
+        3,
+        45,
+        48,
+        51,
+        53,
+        55,
+        56,
+        57,
+        61,
+        63,
+        65,
+        66,
+        67,
+        71,
+        73,
+        75,
+        77,
+        80,
+        81,
+        82,
+        85,
+        86,
+        95,
+        96,
+        99
+      }.contains(code)) {
+        lastIssue = WeatherIssue.provider;
+        return null;
+      }
+      final rawTime = current['time']?.toString();
+      final utcOffset = data['utc_offset_seconds'];
+      if (rawTime != null && utcOffset is num) {
+        final stamped = RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(rawTime);
+        final parsed = DateTime.tryParse(stamped ? rawTime : '${rawTime}Z');
+        if (parsed == null) {
+          lastIssue = WeatherIssue.provider;
+          return null;
+        }
+        final observation = stamped
+            ? parsed.toUtc()
+            : parsed.subtract(Duration(seconds: utcOffset.toInt()));
+        final age = _clock().toUtc().difference(observation);
+        if (age > const Duration(hours: 2) ||
+            age < -const Duration(minutes: 20)) {
+          lastIssue = WeatherIssue.staleReport;
+          return null;
+        }
+      }
       final elevation = (data['elevation'] as num?)?.toDouble();
       final daily = data['daily'] as Map<String, dynamic>?;
       final sunrise = DateTime.tryParse(
@@ -150,11 +323,21 @@ class WeatherService {
               ? WeatherPlaceType.mountain
               : WeatherPlaceType.city);
 
+      final quality = await air;
+      if (!allowed()) return null;
+      final finishAccess = await checkAccess();
+      if (!allowed()) return null;
+      if (finishAccess != null) {
+        lastIssue = finishAccess;
+        clearSceneCoordinates();
+        return null;
+      }
+      lastIssue = null;
       return WeatherData.fromWmoCode(
         temperature: (current['temperature_2m'] as num).toDouble(),
         apparentTemperature:
             (current['apparent_temperature'] as num?)?.toDouble(),
-        code: (current['weather_code'] as num).toInt(),
+        code: code,
         cloudCover: (current['cloud_cover'] as num?)?.toInt() ?? 0,
         windSpeed: (current['wind_speed_10m'] as num?)?.toDouble() ?? 0,
         isDay: (current['is_day'] as num?)?.toInt() == 1,
@@ -163,9 +346,10 @@ class WeatherService {
         cityName: geo.city,
         sunrise: sunrise,
         sunset: sunset,
-        metrics: {...WeatherMetric.read(current), ...await air},
+        metrics: {...WeatherMetric.read(current), ...quality},
       );
     } catch (_) {
+      lastIssue ??= WeatherIssue.provider;
       return null;
     }
   }
@@ -180,7 +364,7 @@ class WeatherService {
         'zoom': '14',
         'addressdetails': '1',
       });
-      final resp = await http.get(geoUri, headers: {
+      final resp = await _request(geoUri, headers: {
         'User-Agent': 'SoulStreamApp/1.0',
       }).timeout(const Duration(seconds: 5));
       if (resp.statusCode != 200) {

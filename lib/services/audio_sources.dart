@@ -199,9 +199,13 @@ class AudioSources extends ChangeNotifier {
       final data = await read(base, ['search'], {'q': query});
       final tracks = _matchingTracks(data['tracks'], song, strictRecording);
       for (final provider in ['qobuz', 'tidal', 'amazon']) {
-        final track = tracks
-            .where((track) => track['id'].toString().startsWith('$provider:'))
-            .firstOrNull;
+        final matches = {
+          for (final track in tracks.where((track) =>
+              track['id'].toString().startsWith('$provider:')))
+            track['id'].toString(): track,
+        };
+        // Same metadata on different recordings is ambiguous, not proof.
+        final track = matches.length == 1 ? matches.values.single : null;
         if (track == null) continue;
         final tiers = switch (provider) {
           'qobuz' => ['lossless', 'low'],
@@ -233,7 +237,8 @@ class AudioSources extends ChangeNotifier {
       ))['data']);
       final matches = _matchingTracks(
           search['items'] ?? _map(search['tracks'])['items'], song, strictRecording);
-      final id = matches.firstOrNull?['id'].toString() ?? '';
+      final ids = matches.map((track) => track['id'].toString()).toSet();
+      final id = ids.length == 1 ? ids.single : '';
       if (!RegExp(r'^\d+$').hasMatch(id)) return;
       final data = _map((await read(
         base,
@@ -621,8 +626,11 @@ class AudioSources extends ChangeNotifier {
           if (artist is String)
             ...artist.split(RegExp(r'\s*(?:,|&|•)\s*')).map(normalized),
         }..remove('');
-        if (!allNames.contains(normalized(song.artist)) &&
-            (!artists.every(allNames.contains) || !allNames.every(artists.contains))) {
+        // A primary artist alone is insufficient when the result carries
+        // additional or conflicting artist credits (e.g. a cover).
+        final credited = allNames.expand((name) =>
+            name == normalized(song.artist) ? artists : [name]).toSet();
+        if (!artists.every(credited.contains) || !credited.every(artists.contains)) {
           continue;
         }
         if (song.duration <= Duration.zero || duration is! num || !duration.isFinite || duration <= 0 ||
@@ -632,7 +640,7 @@ class AudioSources extends ChangeNotifier {
         }
         final record = track['album'];
         final album = normalized(record is Map ? record['title'] : record);
-        if (album.isNotEmpty && song.album.isNotEmpty && normalized(song.album) != album) continue;
+        if (album.isEmpty || song.album.trim().isEmpty || normalized(song.album) != album) continue;
       }
       if (duration is num &&
           duration > 0 &&

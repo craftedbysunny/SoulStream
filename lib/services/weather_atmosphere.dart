@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/weather_mood.dart';
@@ -25,11 +25,13 @@ enum WeatherScenePreset {
 }
 
 class WeatherAtmosphere extends ChangeNotifier {
-  WeatherAtmosphere._() {
+  WeatherAtmosphere._([WeatherService? service]) : _service = service ?? WeatherService() {
     ready = _init();
   }
 
   static final instance = WeatherAtmosphere._();
+  @visibleForTesting
+  factory WeatherAtmosphere.forTesting(WeatherService service) => WeatherAtmosphere._(service);
   static const _cacheKey = 'weather_atmosphere_v1';
   static const _intensityKey = 'weather_effect_intensity_v1';
   static const _use24HourClockKey = 'weather_clock_24_hour_v1';
@@ -39,7 +41,12 @@ class WeatherAtmosphere extends ChangeNotifier {
   static const _cacheMaxAge = Duration(minutes: 20);
 
   late final Future<void> ready;
-  final WeatherService _service = WeatherService();
+  final WeatherService _service;
+  Future<void>? _pending;
+  bool _pendingPrompt = false;
+  bool _pendingFetchStarted = false;
+  int _fetchSerial = 0;
+  WeatherIssue? _issue;
   Timer? _clock;
 
   @override
@@ -72,7 +79,28 @@ class WeatherAtmosphere extends ChangeNotifier {
   bool _multiWaveSlider = true;
   bool _funnyErrors = true;
 
-  WeatherData? get liveWeather => _liveWeather;
+  WeatherData? get liveWeather {
+    final age = _lastFetch == null ? null : DateTime.now().difference(_lastFetch!);
+    return _locationActive && age != null && !age.isNegative && age <= _cacheMaxAge
+        ? _liveWeather : null;
+  }
+  WeatherIssue? get locationIssue => _issue;
+  bool get weatherStale => liveWeather != null && _issue != null;
+  bool get needsLocationRefresh => liveWeather == null || sceneCoordinates == null ||
+      weatherStale || _lastFetch == null ||
+      DateTime.now().difference(_lastFetch!) >= const Duration(minutes: 5);
+  String? get weatherRefreshMessage {
+    if (weatherStale) return 'Showing the last verified weather. Live weather could not refresh yet.';
+    return switch (_issue) {
+      WeatherIssue.locationDisabled => 'Device location is off. Turn it on, then retry.',
+      WeatherIssue.permissionDenied => 'SoulStream needs location access. Allow it in Settings, then retry.',
+      WeatherIssue.locationFixUnavailable => 'Could not get your location yet. Give your device a moment and retry.',
+      WeatherIssue.connection => 'Could not reach the weather service. Check your connection and retry.',
+      WeatherIssue.provider => 'The weather service is temporarily unavailable. Try refreshing in a moment.',
+      WeatherIssue.staleReport => 'The weather service returned an old reading. Try refreshing in a moment.',
+      null => null,
+    };
+  }
   WeatherScenePreset get preset => _preset;
   bool get locationActive => _locationActive;
   bool get loading => _loading;
@@ -177,7 +205,9 @@ class WeatherAtmosphere extends ChangeNotifier {
       }
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final savedAt = DateTime.fromMillisecondsSinceEpoch(data['savedAt'] as int);
-      if (DateTime.now().difference(savedAt) > _cacheMaxAge) {
+      final age = DateTime.now().difference(savedAt);
+      if (age.isNegative || age > _cacheMaxAge || await _service.checkAccess() != null) {
+        await prefs.remove(_cacheKey);
         notifyListeners();
         return;
       }
@@ -193,61 +223,133 @@ class WeatherAtmosphere extends ChangeNotifier {
   String statusBarSummary([DateTime? realNow]) {
     final weather = effectiveWeather(realNow);
     if (weather == null) {
-      return 'Location off • Using clock sky • Hour picks';
+      return _locationActive
+          ? (_loading ? 'Checking location • Using clock sky • Hour picks'
+              : 'Weather unavailable • Using clock sky • Hour picks')
+          : 'Location off • Using clock sky • Hour picks';
     }
     final isDay = isDaytime(realNow);
     final skyName = !isDay && weather.weatherCode <= 1
         ? 'Clear night sky'
         : weather.conditionName;
     final city = weather.cityName.isNotEmpty ? weather.cityName : 'Your Area';
-    return '${weather.temperature.round()}°C in $city • $skyName • Hour picks';
+    return '${weather.temperature.round()}°C in $city • $skyName${weatherStale && _preset == WeatherScenePreset.live ? ' · Last verified' : ''} • Hour picks';
   }
 
-  Future<void> refresh({bool promptPermission = false, bool force = false}) async {
-    if (_loading) return;
-    final now = DateTime.now();
-    if (!force &&
-        !promptPermission &&
-        _liveWeather != null &&
-        _lastFetch != null &&
-        now.difference(_lastFetch!) < const Duration(minutes: 10)) {
-      return;
+  Future<void> refresh({bool promptPermission = false, bool force = false,
+      bool Function()? shouldContinue}) {
+    final allowed = shouldContinue ?? () {
+      // The app-wide weather path obeys the same foreground boundary; an
+      // in-flight request may finish, but we never start a retry in background.
+      try {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+      } catch (_) {
+        return true; // no widget binding in isolated non-UI service tests
+      }
+    };
+    if (!allowed()) return Future<void>.value();
+    final pending = _pending;
+    if (pending != null) {
+      // A foreground refresh must wait for the in-flight startup fetch instead
+      // of immediately displaying a false network error.
+      if (promptPermission && !_pendingPrompt) {
+        return pending.then((_) async {
+          if (allowed() && !_locationActive) await refresh(promptPermission: true, force: true, shouldContinue: allowed);
+        });
+      }
+      if (force && !_pendingFetchStarted) {
+        final serial = _fetchSerial;
+        return pending.then((_) async {
+          // A background cooldown may skip the network entirely. Preserve one
+          // real manual refresh if that happened, not a succession of requests.
+          if (allowed() && _fetchSerial == serial && _locationActive && _issue == null) {
+            await refresh(force: true, shouldContinue: allowed);
+          }
+        });
+      }
+      return pending;
     }
+    _pendingPrompt = promptPermission;
+    _pendingFetchStarted = false;
+    late final Future<void> operation;
+    operation = Future<void>.microtask(() => _refresh(
+        promptPermission: promptPermission, force: force, allowed: allowed)).whenComplete(() {
+      if (identical(_pending, operation)) {
+        _pending = null;
+        _pendingPrompt = false;
+        _pendingFetchStarted = false;
+      }
+    });
+    _pending = operation;
+    return operation;
+  }
 
+  /// Permission-only check when a foreground surface reopens. It never asks
+  /// for permission or obtains a position/weather, and revokes cached exposure
+  /// if device permission has been removed.
+  Future<void> revalidateLocationAccess() async {
+    final issue = await _service.checkAccess();
+    if (issue != null) {
+      _issue = issue;
+      await _clearWeather();
+      notifyListeners();
+    }
+  }
+
+  Future<void> _clearWeather() async {
+    _locationActive = false;
+    _service.clearSceneCoordinates();
+    _liveWeather = null;
+    _lastFetch = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_cacheKey);
+    } catch (_) {}
+  }
+
+  Future<void> _refresh({required bool promptPermission, required bool force,
+      required bool Function() allowed}) async {
+    if (!allowed()) return;
     _loading = true;
     notifyListeners();
     try {
-      if (!kIsWeb) {
-        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-        if (!serviceEnabled) {
-          _locationActive = false;
-          _service.clearSceneCoordinates();
-          _liveWeather = null;
-          return;
-        }
-        var permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied && promptPermission) {
-          permission = await Geolocator.requestPermission();
-        }
-        final allowed = permission == LocationPermission.whileInUse ||
-            permission == LocationPermission.always;
-        _locationActive = allowed;
-        if (!allowed) {
-          _service.clearSceneCoordinates();
-          _liveWeather = null;
-          return;
-        }
+      final access = await _service.checkAccess(promptPermission: promptPermission);
+      if (!allowed()) return;
+      if (access != null) {
+        _issue = access;
+        await _clearWeather();
+        return;
       }
+      _locationActive = true;
+      final now = DateTime.now();
+      if (!force && !promptPermission && liveWeather != null && _issue == null &&
+          now.difference(_lastFetch!) < const Duration(minutes: 10)) return;
 
-      final fresh = await _service.getDetailedWeather(promptPermission: false);
+      _pendingFetchStarted = true;
+      _fetchSerial++;
+      final fresh = await _service.getDetailedWeather(shouldContinue: allowed);
+      if (!allowed()) return;
+      final finishAccess = await _service.checkAccess();
+      if (!allowed()) return;
+      if (finishAccess != null) {
+        _issue = finishAccess;
+        await _clearWeather();
+        return;
+      }
+      _issue = _service.lastIssue;
       if (fresh != null) {
         _liveWeather = fresh;
-        _locationActive = true;
         _lastFetch = DateTime.now();
-        unawaited(_saveCache(fresh));
+        _issue = null;
+        await _saveCache(fresh);
+      } else {
+        _issue ??= WeatherIssue.provider;
+        if (liveWeather == null) { _liveWeather = null; _lastFetch = null; }
       }
     } catch (_) {
-      // Keep cached weather or clean time-based fallback on transient failure.
+      _issue = WeatherIssue.connection;
+      if (liveWeather == null) { _liveWeather = null; _lastFetch = null; }
     } finally {
       _loading = false;
       notifyListeners();
@@ -286,7 +388,7 @@ class WeatherAtmosphere extends ChangeNotifier {
     final city = _liveWeather?.cityName ?? 'Your Area';
     final place = _liveWeather?.placeType ?? WeatherPlaceType.city;
     return switch (_preset) {
-      WeatherScenePreset.live => _locationActive ? _liveWeather : null,
+      WeatherScenePreset.live => liveWeather,
       WeatherScenePreset.hotNoon => WeatherData.fromWmoCode(
           temperature: 38.0,
           code: 0,
@@ -381,6 +483,10 @@ class WeatherAtmosphere extends ChangeNotifier {
     final clock = effectiveClock(realNow);
     final weather = effectiveWeather(realNow);
     if (weather != null) return weather.weatherFeeling(clock);
+    if (_locationActive) {
+      return _loading ? 'Checking your location and current weather'
+          : weatherRefreshMessage ?? 'Weather unavailable · using local clock for picks';
+    }
     return switch (clock.hour) {
       >= 5 && < 12 => 'Tap to include local weather & live area temperature',
       >= 12 && < 17 => 'Enable location for live weather, heat & rain visuals',

@@ -44,6 +44,10 @@ class YouTubeMusicAuth extends ChangeNotifier {
   String get accountName => _accountName;
   String get cookie => _cookie;
   int get sessionRevision => _sessionChange;
+  /// The existing opaque, local consent session marker. Never a user name,
+  /// remote account ID or authentication cookie. Rotated sessions are kept
+  /// distinct rather than guessing whether they belong to the same listener.
+  String get localListeningSession => isSignedIn ? _historySession : '';
   int get historyConsentRevision => _historyConsentRevision;
   bool get historySyncEnabled => isSignedIn &&
       _historySession.isNotEmpty && _historyConsent == _historySession;

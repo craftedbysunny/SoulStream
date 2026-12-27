@@ -729,7 +729,7 @@ class YouTubeScreenState extends State<YouTubeScreen> {
                               ),
                             ),
                             Text(
-                              _activeVideo!.channelTitle,
+                              _activeVideo!.displayArtist,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: Colors.grey[400], fontSize: 12),
@@ -963,7 +963,7 @@ class YouTubeScreenState extends State<YouTubeScreen> {
                                               ),
                                             ),
                                             subtitle: Text(
-                                              song.artist,
+                                              song.displayArtist,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
@@ -1072,7 +1072,7 @@ class YouTubeScreenState extends State<YouTubeScreen> {
                                             ),
                                           ),
                                           subtitle: Text(
-                                            item.channelTitle,
+                                            item.displayArtist,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(

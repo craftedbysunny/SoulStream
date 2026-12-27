@@ -10,29 +10,96 @@ class HinglishLyrics {
   static final _lines = Expando<LyricLine>();
 
   static const _consonants = {
-    'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'ng',
-    'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'ny',
-    'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n',
-    'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'ऩ': 'n',
-    'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm',
-    'य': 'y', 'र': 'r', 'ऱ': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v',
-    'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
-    'क़': 'q', 'ख़': 'kh', 'ग़': 'gh', 'ज़': 'z', 'ड़': 'r',
-    'ढ़': 'rh', 'फ़': 'f', 'य़': 'y',
+    'क': 'k',
+    'ख': 'kh',
+    'ग': 'g',
+    'घ': 'gh',
+    'ङ': 'ng',
+    'च': 'ch',
+    'छ': 'chh',
+    'ज': 'j',
+    'झ': 'jh',
+    'ञ': 'ny',
+    'ट': 't',
+    'ठ': 'th',
+    'ड': 'd',
+    'ढ': 'dh',
+    'ण': 'n',
+    'त': 't',
+    'थ': 'th',
+    'द': 'd',
+    'ध': 'dh',
+    'न': 'n',
+    'ऩ': 'n',
+    'प': 'p',
+    'फ': 'ph',
+    'ब': 'b',
+    'भ': 'bh',
+    'म': 'm',
+    'य': 'y',
+    'र': 'r',
+    'ऱ': 'r',
+    'ल': 'l',
+    'ळ': 'l',
+    'व': 'v',
+    'श': 'sh',
+    'ष': 'sh',
+    'स': 's',
+    'ह': 'h',
+    'क़': 'q',
+    'ख़': 'kh',
+    'ग़': 'gh',
+    'ज़': 'z',
+    'ड़': 'r',
+    'ढ़': 'rh',
+    'फ़': 'f',
+    'य़': 'y',
   };
   static const _nukta = {
-    'क': 'q', 'ख': 'kh', 'ग': 'gh', 'ज': 'z', 'ड': 'r',
-    'ढ': 'rh', 'फ': 'f', 'य': 'y', 'न': 'n', 'र': 'r', 'ल': 'l',
+    'क': 'q',
+    'ख': 'kh',
+    'ग': 'gh',
+    'ज': 'z',
+    'ड': 'r',
+    'ढ': 'rh',
+    'फ': 'f',
+    'य': 'y',
+    'न': 'n',
+    'र': 'r',
+    'ल': 'l',
   };
   static const _vowels = {
-    'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo',
-    'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au',
-    'ऍ': 'e', 'ऑ': 'o', 'ऎ': 'e', 'ऒ': 'o',
+    'अ': 'a',
+    'आ': 'aa',
+    'इ': 'i',
+    'ई': 'ee',
+    'उ': 'u',
+    'ऊ': 'oo',
+    'ऋ': 'ri',
+    'ए': 'e',
+    'ऐ': 'ai',
+    'ओ': 'o',
+    'औ': 'au',
+    'ऍ': 'e',
+    'ऑ': 'o',
+    'ऎ': 'e',
+    'ऒ': 'o',
   };
   static const _matras = {
-    'ा': 'aa', 'ि': 'i', 'ी': 'ee', 'ु': 'u', 'ू': 'oo', 'ृ': 'ri',
-    'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॅ': 'e', 'ॉ': 'o',
-    'ॆ': 'e', 'ॊ': 'o',
+    'ा': 'aa',
+    'ि': 'i',
+    'ी': 'ee',
+    'ु': 'u',
+    'ू': 'oo',
+    'ृ': 'ri',
+    'े': 'e',
+    'ै': 'ai',
+    'ो': 'o',
+    'ौ': 'au',
+    'ॅ': 'e',
+    'ॉ': 'o',
+    'ॆ': 'e',
+    'ॊ': 'o',
   };
 
   static String text(String original) => _segments([original]).single;
@@ -51,10 +118,14 @@ class HinglishLyrics {
     final parts = _segments(original.words.map((word) => word.text).toList());
     return LyricLine(
       timestamp: original.timestamp,
+      endTimestamp: original.endTimestamp,
       text: text(original.text),
       words: [
         for (var i = 0; i < original.words.length; i++)
-          LyricWord(timestamp: original.words[i].timestamp, text: parts[i]),
+          LyricWord(
+              timestamp: original.words[i].timestamp,
+              text: parts[i],
+              endTimestamp: original.words[i].endTimestamp),
       ],
     );
   }
@@ -104,8 +175,12 @@ class HinglishLyrics {
             implied = false;
           }
         }
-        letters.add(_HindiLetter(source, dotted ? _nukta[char] ?? consonant : consonant,
-            vowelSource, vowel, implied));
+        letters.add(_HindiLetter(
+            source,
+            dotted ? _nukta[char] ?? consonant : consonant,
+            vowelSource,
+            vowel,
+            implied));
       } else {
         final vowel = _vowels[char];
         final following = i + 1 < word.length ? word[i + 1] : '';
@@ -120,12 +195,14 @@ class HinglishLyrics {
           'ऽ' => "'",
           _ => char,
         };
-        letters.add(_HindiLetter(i, vowel == null ? literal : '', i, vowel ?? '', false));
+        letters.add(_HindiLetter(
+            i, vowel == null ? literal : '', i, vowel ?? '', false));
       }
     }
 
     var last = letters.length - 1;
-    while (last >= 0 && letters[last].vowel.isEmpty &&
+    while (last >= 0 &&
+        letters[last].vowel.isEmpty &&
         'ंँः'.contains(word[letters[last].source])) {
       last--;
     }
@@ -135,8 +212,10 @@ class HinglishLyrics {
     for (var i = last - 1; i > 0; i--) {
       final current = letters[i];
       final next = letters[i + 1];
-      if (current.implied && next.consonant.isNotEmpty &&
-          next.vowel.isNotEmpty && letters[i - 1].vowel.isNotEmpty &&
+      if (current.implied &&
+          next.consonant.isNotEmpty &&
+          next.vowel.isNotEmpty &&
+          letters[i - 1].vowel.isNotEmpty &&
           !'यलवह'.contains(word[current.source])) {
         current.vowel = '';
       }
@@ -145,8 +224,10 @@ class HinglishLyrics {
       final part = letters[i];
       if (part.consonant.isNotEmpty) yield (part.source, part.consonant);
       if (part.vowel.isNotEmpty) {
-        final value = i == last && part.vowel == 'aa' && part.consonant.isNotEmpty
-            ? 'a' : part.vowel;
+        final value =
+            i == last && part.vowel == 'aa' && part.consonant.isNotEmpty
+                ? 'a'
+                : part.vowel;
         yield (part.vowelSource, value);
       }
     }
@@ -154,7 +235,8 @@ class HinglishLyrics {
 }
 
 class _HindiLetter {
-  _HindiLetter(this.source, this.consonant, this.vowelSource, this.vowel, this.implied);
+  _HindiLetter(
+      this.source, this.consonant, this.vowelSource, this.vowel, this.implied);
   final int source;
   final String consonant;
   final int vowelSource;

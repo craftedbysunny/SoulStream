@@ -119,6 +119,7 @@ void main() {
         'SamsungWeatherBanner and WeatherAtmosphereOverlay render cleanly',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
+      await tester.runAsync(() => WeatherAtmosphere.instance.ready);
       WeatherAtmosphere.instance.setPreset(WeatherScenePreset.snowy);
       addTearDown(
           () => WeatherAtmosphere.instance.setPreset(WeatherScenePreset.live));
@@ -235,7 +236,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(ListeningDashboardScreen), findsOneWidget);
-      expect(find.text('Your listening experience'), findsOneWidget);
       expect(find.text('Listening time'), findsWidgets);
       expect(find.byType(DraggableScrollableSheet), findsNothing);
       Navigator.of(tester.element(find.byType(ListeningDashboardScreen))).pop();

@@ -41,5 +41,20 @@ flutter:
     - shaders/glass_lens.frag
   assets:
     - assets/audio/
+    - assets/winter/
     - assets/soulstream_logo.svg
+    - assets/translation/google-translate-attribution.png
     - assets/update/soulstream-pearl-white.webp
+
+    - assets/solstice_fonts/barlow-condensed-OFL.txt
+    - assets/solstice_fonts/cormorant-garamond-OFL.txt
+  fonts:
+    - family: Pulse
+      fonts:
+        - asset: assets/solstice_fonts/BarlowCondensed_700Bold.ttf
+          weight: 700
+    - family: LyricSerif
+      fonts:
+        - asset: assets/solstice_fonts/CormorantGaramond_700Bold_Italic.ttf
+          weight: 700
+          style: italic

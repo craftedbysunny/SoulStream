@@ -1,3 +1,4 @@
+import 'solstice_integration.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -261,7 +262,7 @@ class _SoulDiscoveryViewState extends State<SoulDiscoveryView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _line(v.title, 15.5, Colors.white, FontWeight.w600),
-                        _line(v.channelTitle, 13, dim, FontWeight.w400),
+                        _line(v.displayArtist, 13, dim, FontWeight.w400),
                         if (p.why.isNotEmpty)
                           _line(
                             p.why,
@@ -451,7 +452,7 @@ class _SoulDiscoveryViewState extends State<SoulDiscoveryView> {
                           ),
                           const SizedBox(height: 9),
                           _line(p.item.title, 14.2, Colors.white, FontWeight.w600),
-                          _line(p.item.channelTitle, 12.8, dim, FontWeight.w400),
+                          _line(p.item.displayArtist, 12.8, dim, FontWeight.w400),
                           if (p.why.isNotEmpty) _line(p.why, 11.5, tint, FontWeight.w400),
                         ],
                       ),
@@ -511,7 +512,7 @@ class _Hero extends StatelessWidget {
         alignment: Alignment.centerLeft,
         children: [
           Positioned.fill(
-            child: AnimatedSwitcher(
+            child: SolsticeHeroBackdrop(ordinary: AnimatedSwitcher(
               duration: reduced ? Duration.zero : const Duration(milliseconds: 260),
               child: CloudyNightScene(
                 key: ValueKey((moment.sky.conditions, sky.phase)),
@@ -521,7 +522,7 @@ class _Hero extends StatelessWidget {
                 weather: moment.sky,
                 haze: moment.sky.haze,
               ),
-            ),
+            )),
           ),
           const Positioned.fill(
             child: DecoratedBox(

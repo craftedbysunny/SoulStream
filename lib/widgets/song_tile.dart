@@ -1,3 +1,4 @@
+import 'solstice_integration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/song_share_link.dart';
@@ -56,13 +57,13 @@ class ArtworkThumb extends StatelessWidget {
           );
 
     if (nowPlaying) {
-      return ClipRRect(
+      return SolsticeArtworkSurface(seed: song.id, radius: borderRadius, accumulation: .65, child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
         child: SizedBox.square(
           dimension: size,
           child: PlayerCover(artwork: PlayerManager().artwork, song: song, placeholder: fallback),
         ),
-      );
+      ));
     }
 
     final cachePx =
@@ -74,7 +75,7 @@ class ArtworkThumb extends StatelessWidget {
             gaplessPlayback: true,
             fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
         : fallback;
-    return ClipRRect(
+    return SolsticeArtworkSurface(seed: song.id, radius: borderRadius, child: ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: song.localCoverUri.isEmpty ? networkArtwork
           : FutureBuilder(
@@ -91,7 +92,7 @@ class ArtworkThumb extends StatelessWidget {
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => networkArtwork);
               }),
-    );
+    ));
   }
 }
 
@@ -143,7 +144,7 @@ class SongTile extends StatelessWidget {
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                 ),
                 subtitle: Text(
-                  '${song.artist} • ${song.displaySource}',
+                  '${song.displayArtist} • ${song.displaySource}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: Colors.grey[400], fontSize: 12),
@@ -272,7 +273,7 @@ class SongTile extends StatelessWidget {
                 ),
               if (!song.isLiveRadio)
                 for (final artist in [true, false])
-                  if ((artist ? song.artist : song.album).isNotEmpty)
+                  if ((artist ? song.displayArtistCredits.isNotEmpty : song.album.isNotEmpty))
                     ListTile(
                       leading: Icon(artist ? Icons.person_outline : Icons.album_outlined),
                       title: Text(artist ? 'Open artist' : 'Open album'),
@@ -333,7 +334,7 @@ class SongTile extends StatelessWidget {
         child: ownInk(ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         leading: ArtworkThumb(song: song),
-        title: Row(
+        title: SolsticeProtectedRegion(child: Row(
           children: [
             Expanded(
               child: Text(
@@ -399,17 +400,17 @@ class SongTile extends StatelessWidget {
               ),
             ],
           ],
-        ),
-        subtitle: Text(
-          '${song.artist} • ${song.displaySource}',
+        )),
+        subtitle: SolsticeProtectedRegion(child: Text(
+          '${song.displayArtist} • ${song.displaySource}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.grey[400],
             fontSize: 12,
           ),
-        ),
-        trailing: Row(
+        )),
+        trailing: SolsticeProtectedRegion(child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             SweetHeartButton(
@@ -427,7 +428,7 @@ class SongTile extends StatelessWidget {
               onPressed: () => _showSongMenu(context, anchor: anchor),
             )),
           ],
-        ),
+        )),
         onLongPress: () => _showSongMenu(context),
         onTap: onPlay ?? () => playerManager.playSong(song),
       )),

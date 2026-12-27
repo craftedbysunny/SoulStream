@@ -1,3 +1,4 @@
+import '../widgets/solstice_integration.dart';
 import 'package:flutter/material.dart';
 import '../widgets/glass_overlays.dart';
 
@@ -11,7 +12,7 @@ class DownloadsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final service = DownloadService();
-    return Scaffold(
+    return SolsticeScreenSurface(list: true, child: Scaffold(
       appBar: AppBar(
         title: const Text('Downloads'),
       ),
@@ -63,7 +64,7 @@ class DownloadsScreen extends StatelessWidget {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (song.artist.isNotEmpty) Text(song.artist),
+                      if (song.artist.isNotEmpty) Text(song.displayArtist),
                       Text(song.localAudioQualityLabel.isEmpty
                           ? 'Audio quality not verified'
                           : song.localAudioQualityLabel),
@@ -121,6 +122,6 @@ class DownloadsScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }

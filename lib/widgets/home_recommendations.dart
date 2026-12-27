@@ -381,7 +381,7 @@ class HomeRecommendationsState extends State<HomeRecommendations> {
               ),
             ],
           ),
-          _MixRows(
+          HomeSongMixRows(
             key: ValueKey((_mood, widget.refreshCount, mix.length)),
             tracks: mix,
             // Tapping one recommendation starts a radio seed. Only Play all
@@ -494,12 +494,13 @@ class _CoverPagesState extends State<_CoverPages> {
             : standardCover)
         : null;
     return Semantics(
-      label: '${song.title}, ${song.artist}',
+      label: '${song.title}, ${song.displayArtist}',
       button: true,
       onTap: () => widget.onTap(song),
       onLongPress: () => widget.onMore(song),
       excludeSemantics: true,
       child: WeatherSurfaceFrost(
+        festiveSeed: song.id,
         borderRadius: 14,
         strength: 0.7,
         child: ClipRRect(
@@ -556,8 +557,9 @@ class _CoverPagesState extends State<_CoverPages> {
   }
 }
 
-class _MixRows extends StatelessWidget {
-  const _MixRows({
+/// Shared four-row, horizontal song rail used by Home Song mixes and artist pages.
+class HomeSongMixRows extends StatelessWidget {
+  const HomeSongMixRows({
     super.key,
     required this.tracks,
     required this.onTap,
@@ -601,7 +603,7 @@ class _MixRows extends StatelessWidget {
                       ),
                       title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                      subtitle: Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      subtitle: Text(song.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white60, fontSize: 13)),
                       trailing: Builder(builder: (anchor) => IconButton(
                         tooltip: 'More options for ${song.title}',

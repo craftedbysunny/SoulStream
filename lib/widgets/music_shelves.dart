@@ -41,7 +41,7 @@ class MusicShelves extends StatelessWidget {
                     stops: const [.26, 1]))),
                   Positioned(left: 15, right: 15, bottom: 15, child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(station ? 'Made for You' : song.artist, maxLines: 1,
+                      Text(station ? 'Made for You' : song.displayArtist, maxLines: 1,
                         overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70)),
                       Text(station ? '${song.artist} Radio' : song.title,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: heading),
@@ -82,7 +82,7 @@ class MusicShelves extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center, children: [
                             Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                            Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            Text(song.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: Colors.white54)),
                           ])),
                         Builder(builder: (anchor) => IconButton(tooltip: 'Options for ${song.title}', icon: const Icon(Icons.more_vert),

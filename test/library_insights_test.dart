@@ -13,6 +13,14 @@ Song track(String id, String title, {String artist = 'Artist', String album = 'A
 Map<String, Object> songRow(int i) => {
   'musicResponsiveListItemRenderer': {
     'playlistItemData': {'videoId': i.toString().padLeft(11, 'x')},
+    'overlay': {'musicItemThumbnailOverlayRenderer': {'content': {
+      'musicPlayButtonRenderer': {'playNavigationEndpoint': {'watchEndpoint': {
+        'videoId': i.toString().padLeft(11, 'x'),
+        'watchEndpointMusicSupportedConfigs': {'watchEndpointMusicConfig': {
+          'musicVideoType': 'MUSIC_VIDEO_TYPE_ATV',
+        }},
+      }}},
+    }}},
     'flexColumns': [
       {'musicResponsiveListItemFlexColumnRenderer': {'text': {'runs': [{'text': 'Song $i'}]}}},
       {'musicResponsiveListItemFlexColumnRenderer': {'text': {'runs': [{'text': 'An artist'}]}}},
@@ -42,11 +50,12 @@ void main() {
     expect(visited, ['p2', 'p3']);
   });
 
-  test('142 ordinary rows plus 104 explicitly liked UGC/video rows stay in the account list only', () async {
+  test('142 classified music rows plus 104 ordinary UGC/video rows exclude the videos in every view', () async {
     Map<String, Object> videoRow(int i) {
       final wrapper = songRow(i);
       final row = wrapper['musicResponsiveListItemRenderer'] as Map;
       row.remove('playlistItemData');
+      row.remove('overlay');
       row['navigationEndpoint'] = {
         'watchEndpoint': {
           'videoId': i.toString().padLeft(11, 'x'),
@@ -68,7 +77,9 @@ void main() {
     (unavailable['musicResponsiveListItemRenderer'] as Map)['musicItemRendererDisplayPolicy'] =
         'MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT';
     final invalid = songRow(247);
-    (invalid['musicResponsiveListItemRenderer'] as Map).remove('playlistItemData');
+    (invalid['musicResponsiveListItemRenderer'] as Map)
+      ..remove('playlistItemData')
+      ..remove('overlay');
     final stats = LikedSongsImportStats();
     final result = await YouTubeApiService.collectLikedSongsPages({
       'musicPlaylistShelfRenderer': {
@@ -86,17 +97,41 @@ void main() {
         },
       }]};
     }, stats: stats);
-    expect(result.length, 246);
+    expect(result.length, 142);
     expect(stats.pages, 2);
     expect(stats.fetchedRows, 249);
-    expect(stats.parsedRows, 247);
+    expect(stats.parsedRows, 143);
     expect(stats.duplicates, 1);
     expect(stats.unavailable, 1);
-    expect(stats.excluded, 1);
-    expect(stats.uniqueTracks, 246);
+    expect(stats.excluded, 105);
+    expect(stats.uniqueTracks, 142);
     expect(stats.stopReason, 'end of playlist');
     expect(stats.summary, isNot(contains('Song 142')));
     expect(stats.summary, isNot(contains('xxxxxxxx142')));
+  });
+
+  test('unrelated music shelf cannot inflate account playlist', () async {
+    final results = await YouTubeApiService.collectLikedSongsPages({
+      'contents': [
+        page(0, 1, null, initial: true),
+        {'musicShelfRenderer': {'contents': [songRow(42)]}},
+      ],
+    }, (_) async => null);
+    expect(results.map((item) => item.title), ['Song 0']);
+  });
+
+  test('rejects unclear video and mismatched card versus watch identity', () async {
+    final unknown = songRow(9);
+    (unknown['musicResponsiveListItemRenderer'] as Map).remove('overlay');
+    final conflicting = songRow(10);
+    (conflicting['musicResponsiveListItemRenderer'] as Map)['playlistItemData'] =
+        {'videoId': 'xxxxxxxxx11'};
+    final stats = LikedSongsImportStats();
+    final result = await YouTubeApiService.collectLikedSongsPages({
+      'musicPlaylistShelfRenderer': {'contents': [unknown, conflicting, songRow(1)]},
+    }, (_) async => null, stats: stats);
+    expect(result.map((item) => item.title), ['Song 1']);
+    expect(stats.excluded, 2);
   });
 
   test('unrecognized cursor is not silently treated as end of playlist', () async {

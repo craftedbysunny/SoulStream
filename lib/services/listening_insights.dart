@@ -197,9 +197,12 @@ class ListeningSnapshot {
         return time != 0 ? time : a.name.compareTo(b.name);
       });
     }
-    String artistKey(ListeningEntry e) => e.artist.trim().isEmpty ? '' :
+    bool knownMetadata(String value) => value.trim().isNotEmpty &&
+        !const {'unknown', 'unknown artist', 'unknown album', 'uncountable',
+            'n/a', 'null', 'undefined'}.contains(value.trim().toLowerCase());
+    String artistKey(ListeningEntry e) => !knownMetadata(e.artist) ? '' :
       e.artistId.isNotEmpty ? e.artistId : e.artist.trim().toLowerCase();
-    String albumKey(ListeningEntry e) => e.album.trim().isEmpty ? '' :
+    String albumKey(ListeningEntry e) => !knownMetadata(e.album) ? '' :
       e.albumId.isNotEmpty ? e.albumId : '${artistKey(e)}|${e.album.trim().toLowerCase()}';
     return ListeningSnapshot(
       plays: totalPlays, seconds: totalSeconds,

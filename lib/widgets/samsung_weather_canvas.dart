@@ -1,3 +1,5 @@
+import 'solstice_integration.dart';
+import 'soulstream_logo.dart';
 import 'dart:math';
 import 'dart:ui';
 
@@ -251,7 +253,7 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
         final reduced = MediaQuery.disableAnimationsOf(context) || !AppHaptics().fluidMotion;
         _onHome = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true) &&
             (!_lakeScene || (atmosphere.onHomeTab && !atmosphere.pauseOverlayNotifier.value));
-        _canMove = !reduced;
+        _canMove = !reduced && (preview || !solsticeActiveOf(context));
         _scheduleVisibility();
         final realNow = widget.sceneClock?.call();
         final clock = preview ? DateTime(2026, 1, 1, 22) : atmosphere.effectiveClock(realNow);
@@ -309,9 +311,10 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        !isDay && weather.weatherCode <= 1
-                            ? 'Clear Night'
-                            : weather.conditionName,
+                        '${!isDay && weather.weatherCode <= 1
+                            ? 'Clear Night' : weather.conditionName}'
+                        '${!preview && atmosphere.preset == WeatherScenePreset.live && atmosphere.weatherStale
+                            ? ' · Last verified' : ''}',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -392,7 +395,7 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
                   ),
                 if (lakeSky != null)
                   Positioned.fill(
-                    child: CloudyNightScene(
+                    child: SolsticeHeroBackdrop(homeHeader: widget.compactHomeHeader, enabled: !preview, ordinary: CloudyNightScene(
                       phase: reduced ? const AlwaysStoppedAnimation(0.0) : _controller,
                       cloudDrift: reduced ? const AlwaysStoppedAnimation(0.0) : _cloudController,
                       sky: lakeSky,
@@ -403,7 +406,7 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
                       topInset: topInset,
                       homeEdgeColor: widget.homeEdgeColor,
                       skyContinuation: widget.skyContinuation,
-                    ),
+                    )),
                   )
                 else
                   Positioned.fill(
@@ -434,14 +437,22 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Align(
+                      if (!preview && widget.compactHomeHeader && solsticeActiveOf(context))
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                          const SolsticeProtectedRegion(child: SoulStreamLogo(size: 38)),
+                          SolsticeProtectedRegion(child: searchButton),
+                        ])
+                      else Align(
                         alignment: Alignment.centerRight,
-                        child: searchButton,
+                        child: SolsticeProtectedRegion(child: searchButton),
                       ),
-                      SizedBox(height: widget.compactHomeHeader ? 2 : 18),
-                      weatherSummary,
+                      SizedBox(height: widget.compactHomeHeader && !preview && solsticeActiveOf(context)
+                          ? (MediaQuery.sizeOf(context).width * .27).clamp(55.0, 115.0)
+                          : widget.compactHomeHeader ? 2 : 18),
+                      SolsticeProtectedRegion(child: weatherSummary),
                       SizedBox(height: widget.compactHomeHeader ? 7 : 14),
-                      Text(
+                      SolsticeProtectedRegion(child: Row(children: [
+                        Expanded(child: Text(
                         preview ? 'Night sounds' : RecommendationCopy.instance.headline(clock),
                         key: const ValueKey('weatherMoodHeadline'),
                         maxLines: widget.compactHomeHeader ? 1 : null,
@@ -458,7 +469,11 @@ class _SamsungWeatherBannerState extends State<SamsungWeatherBanner>
                                 ),
                               ],
                             ),
-                      ),
+                      )),
+                      if (!preview && widget.compactHomeHeader && solsticeActiveOf(context)) ...[
+                        const SizedBox(width: 6), const SolsticeSeasonBadge(),
+                      ],
+                      ])),
                       if (!widget.compactHomeHeader) ...[
                         const SizedBox(height: 4),
                         Text(
@@ -552,10 +567,11 @@ class _WeatherAtmosphereOverlayState extends State<WeatherAtmosphereOverlay>
         atmosphere.pauseOverlayNotifier,
       ]),
       builder: (context, _) {
+        final seasonal = solsticeActiveOf(context);
         final userIntensity = atmosphere.effectIntensity;
         final reducedMotion =
             MediaQuery.disableAnimationsOf(context) || !AppHaptics().fluidMotion;
-        final paused = reducedMotion ||
+        final paused = seasonal || reducedMotion ||
             userIntensity <= 0.01 ||
             atmosphere.pauseOverlayNotifier.value;
         if (paused && _controller.isAnimating) {
@@ -563,7 +579,6 @@ class _WeatherAtmosphereOverlayState extends State<WeatherAtmosphereOverlay>
         } else if (!paused && !_controller.isAnimating) {
           _controller.repeat();
         }
-        if (userIntensity <= 0.01) return widget.child;
         final full = atmosphere.onHomeTab;
         final intensity = (full ? 1.0 : 0.4) * userIntensity;
         final effect = atmosphere.activeEffect();
@@ -579,7 +594,7 @@ class _WeatherAtmosphereOverlayState extends State<WeatherAtmosphereOverlay>
           fit: StackFit.expand,
           children: [
             widget.child,
-            Positioned.fill(
+            if (!seasonal && userIntensity > 0.01) Positioned.fill(
               child: ClipPath(
                 clipper: _OutsideBanner(_cutout),
                 clipBehavior: Clip.hardEdge,
@@ -656,21 +671,24 @@ class WeatherSurfaceFrost extends StatelessWidget {
     required this.child,
     this.borderRadius = 24,
     this.strength = 1.0,
+    this.festiveSeed,
   });
 
   final Widget child;
   final double borderRadius;
   final double strength;
+  final String? festiveSeed;
 
   @override
   Widget build(BuildContext context) {
+    final seasonal = solsticeActiveOf(context);
     final atmosphere = WeatherAtmosphere.instance;
     return ListenableBuilder(
       listenable: atmosphere,
       builder: (context, builtChild) {
         final effStrength = strength * atmosphere.effectIntensity;
         final effect = atmosphere.activeEffect();
-        final showRim = effStrength > 0.01 &&
+        final showRim = !seasonal && effStrength > 0.01 &&
             (effect == WeatherEffectType.snow ||
                 effect == WeatherEffectType.rain ||
                 effect == WeatherEffectType.thunderstorm ||
@@ -680,7 +698,8 @@ class WeatherSurfaceFrost extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            builtChild!,
+            SolsticeArtworkSurface(seed: festiveSeed ?? '', radius: borderRadius,
+                accumulation: festiveSeed == null ? 0 : strength, child: builtChild!),
             if (showRim)
               Positioned.fill(
                 child: IgnorePointer(
@@ -1377,6 +1396,7 @@ class WeatherRimOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (solsticeActiveOf(context)) return const SizedBox.shrink();
     final atmosphere = WeatherAtmosphere.instance;
     return ListenableBuilder(
       listenable: atmosphere,

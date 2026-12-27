@@ -39,6 +39,8 @@ class YouTubeVideoItem {
   final String album;
   final String albumId;
   final String artistId;
+  final List<RecordingArtistCredit> artistCredits;
+  final bool artistIsUploader;
   final bool catalogAiDisclosed;
 
   const YouTubeVideoItem({
@@ -50,6 +52,8 @@ class YouTubeVideoItem {
     this.album = '',
     this.albumId = '',
     this.artistId = '',
+    this.artistCredits = const [],
+    this.artistIsUploader = false,
     this.catalogAiDisclosed = false,
   });
 
@@ -70,12 +74,22 @@ class YouTubeVideoItem {
     return url;
   }
 
+  String get displayArtist {
+    final exact = displayedRecordingArtists(artistCredits);
+    if (artistCredits.isNotEmpty) {
+      return exact.isEmpty ? 'Unknown artist' : exact.map((c) => c.name).join(', ');
+    }
+    return artistIsUploader ? 'Unknown artist' : channelTitle;
+  }
+
   Song toSong({bool explicitSearchSelection = false}) => Song(
         id: 'yt_$videoId',
         title: title,
         artist: channelTitle,
         album: album,
         artistId: artistId,
+        artistCredits: artistCredits,
+        artistIsUploader: artistIsUploader,
         albumId: albumId,
         imageUrl: defaultThumbnail,
         audioUrl: 'https://music.youtube.com/watch?v=$videoId',
@@ -94,6 +108,8 @@ class YouTubeVideoItem {
         duration: song.duration,
         album: song.album,
         artistId: song.artistId,
+        artistCredits: song.artistCredits,
+        artistIsUploader: song.artistIsUploader,
         albumId: song.albumId,
         catalogAiDisclosed: song.catalogAiDisclosed,
       );
@@ -150,13 +166,20 @@ enum CatalogKind { artist, album }
 
 class CatalogEntry {
   const CatalogEntry({required this.kind, required this.name, this.id = '',
-      this.subtitle = '', this.artwork = '', this.artist = ''});
+      this.subtitle = '', this.artwork = '', this.artist = '',
+      this.isLatestRelease = false, this.isArtistCatalog = false,
+      this.verifiedArtistArtwork = false, this.creditedArtists = const []});
   final CatalogKind kind;
   final String name;
   final String id;
   final String subtitle;
   final String artwork;
   final String artist;
+  final bool isLatestRelease;
+  final bool isArtistCatalog;
+  /// Only set by a provider artist card or the selected artist's header.
+  final bool verifiedArtistArtwork;
+  final List<RecordingArtistCredit> creditedArtists;
 }
 
 typedef CatalogPage = ({CatalogEntry entry, List<Song> tracks, List<CatalogEntry> albums});
@@ -220,8 +243,11 @@ class YouTubeApiService {
     return const YouTubeSearchResult();
   }
 
-  static ({String artist, String album, String artistId, String albumId}) _browseCredits(Object? runs) {
+  static ({String artist, String album, String artistId, String albumId,
+      List<RecordingArtistCredit> artistCredits, bool artistIsUploader}) _browseCredits(Object? runs) {
     final artists = <String>{};
+    final typedArtists = <String, RecordingArtistCredit>{};
+    var userChannelCredit = false;
     var album = '';
     var albumId = '';
     var artistId = '';
@@ -246,13 +272,26 @@ class YouTubeApiService {
           if (id is String) albumId = id;
         } else if (type == 'MUSIC_PAGE_TYPE_ARTIST' ||
             type == 'MUSIC_PAGE_TYPE_USER_CHANNEL' ||
-            (id is String && id.startsWith('UC'))) {
+            (type == null && id is String && id.startsWith('UC'))) {
+          // Legacy untyped browse links are retained for catalog identity.
+          // Only explicit artist page type is proof of a recording artist.
           if (artists.isEmpty && id is String) artistId = id;
           artists.add(text.trim());
+          if (type == 'MUSIC_PAGE_TYPE_USER_CHANNEL') {
+            userChannelCredit = true;
+          }
+          if (type == 'MUSIC_PAGE_TYPE_ARTIST' &&
+              id is String && id.startsWith('UC')) {
+            typedArtists.putIfAbsent(id,
+                () => RecordingArtistCredit(name: text.trim(), id: id));
+          }
         }
+        // A typed user-channel link is not a recording artist.
       }
     }
-    return (artist: artists.join(', '), album: album, artistId: artistId, albumId: albumId);
+    return (artist: artists.join(', '), album: album, artistId: artistId,
+        albumId: albumId, artistCredits: typedArtists.values.toList(),
+        artistIsUploader: userChannelCredit && typedArtists.isEmpty);
   }
 
   static List<YouTubeHomeShelf> parseHomeShelves(Object? data) {
@@ -325,6 +364,8 @@ class YouTubeApiService {
                   thumbnailUrl: image is String ? image : '',
                   album: credits.album,
                   artistId: credits.artistId,
+                  artistCredits: credits.artistCredits,
+                  artistIsUploader: credits.artistIsUploader,
                   albumId: credits.albumId,
                 ),
               );
@@ -467,7 +508,7 @@ class YouTubeApiService {
             continue;
           }
           final item = parseCatalogTracks({'musicResponsiveListItemRenderer': row},
-              fromPlaylist: true, fromAccountLikes: accountView).firstOrNull;
+              fromPlaylist: true, fromAccountLikes: true).firstOrNull;
           if (item == null) {
             if (stats != null) stats.excluded++;
             continue;
@@ -553,18 +594,34 @@ class YouTubeApiService {
       collectContinuation(value);
     }
 
+    // Prefer the explicit playlist shelf over unrelated generic shelves
+    // (recommendations/other collections) attached to an account response.
+    bool containsPlaylistShelf(Object? value) {
+      if (value is List) return value.any(containsPlaylistShelf);
+      if (value is Map) {
+        return value.containsKey('musicPlaylistShelfRenderer') ||
+            value.containsKey('musicPlaylistShelfContinuation') ||
+            value.values.any(containsPlaylistShelf);
+      }
+      return false;
+    }
+    final hasPlaylistShelf = containsPlaylistShelf(payload);
+    var genericShelves = 0;
     void visit(Object? value) {
       if (value is List) {
         for (final child in value) {
           visit(child);
         }
       } else if (value is Map) {
-        for (final key in const [
+        for (final key in [
           'musicPlaylistShelfRenderer', 'musicPlaylistShelfContinuation',
-          'musicShelfRenderer', 'musicShelfContinuation',
+          if (!hasPlaylistShelf) ...['musicShelfRenderer', 'musicShelfContinuation'],
         ]) {
           final shelf = value[key];
           if (shelf is Map) {
+            if (key == 'musicShelfRenderer' || key == 'musicShelfContinuation') {
+              if (++genericShelves > 1) unknownCursor = true;
+            }
             addRows(shelf['contents']);
             collectContinuation(shelf['continuations']);
             return;
@@ -750,10 +807,17 @@ class YouTubeApiService {
         () => YouTubeVideoItem(
           videoId: id,
           title: title,
-          channelTitle: artist.isNotEmpty ? artist : 'YouTube Music',
+          channelTitle: longCredits.artist.isNotEmpty ? longCredits.artist
+              : shortCredits.artist.isNotEmpty ? shortCredits.artist
+              : artist.isNotEmpty ? artist : 'YouTube Music',
           thumbnailUrl: url is String ? url : '',
           duration: _parseTrackDuration(_firstRun(row['lengthText'])),
           artistId: longCredits.artistId.isNotEmpty ? longCredits.artistId : shortCredits.artistId,
+          artistCredits: longCredits.artistCredits.isNotEmpty
+              ? longCredits.artistCredits : shortCredits.artistCredits,
+          artistIsUploader: longCredits.artistCredits.isEmpty &&
+              shortCredits.artistCredits.isEmpty &&
+              (longCredits.artistIsUploader || shortCredits.artistIsUploader),
           album: longCredits.album.isNotEmpty ? longCredits.album : shortCredits.album,
           albumId: longCredits.albumId.isNotEmpty ? longCredits.albumId : shortCredits.albumId,
         ),
@@ -778,8 +842,13 @@ class YouTubeApiService {
     final entries = <String, CatalogEntry>{};
     for (final row in _renderers(data, 'musicResponsiveListItemRenderer')
         .followedBy(_renderers(data, 'musicTwoRowItemRenderer'))) {
-      final id = row['navigationEndpoint']?['browseEndpoint']?['browseId'];
+      final endpoint = row['navigationEndpoint']?['browseEndpoint'];
+      final id = endpoint?['browseId'];
       if (id is! String || !id.startsWith(kind == CatalogKind.artist ? 'UC' : 'MPRE')) continue;
+      final type = endpoint?['browseEndpointContextSupportedConfigs']?
+          ['browseEndpointContextMusicConfig']?['pageType'];
+      if (kind == CatalogKind.artist && type != null &&
+          type != 'MUSIC_PAGE_TYPE_ARTIST') continue;
       final columns = row['flexColumns'];
       dynamic column(int i) {
         if (columns is! List || columns.length <= i) return null;
@@ -794,14 +863,19 @@ class YouTubeApiService {
       final images = (row['thumbnail'] ?? row['thumbnailRenderer'])
           ?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'];
       final art = images is List && images.isNotEmpty ? images.last['url'] : null;
-      final artist = _browseCredits(runs).artist;
+      final credits = _browseCredits(runs);
+      final artist = credits.artist;
       if (AiCatalogPolicy.blocksCredit(artist) ||
           AiCatalogPolicy.blocksCredit(title) ||
           AiCatalogPolicy.recordDisclosure('', row)) {
         continue;
       }
+      final verifiedArtistArtwork = kind == CatalogKind.artist &&
+          art is String && _validArtistImage(art);
       entries[id] = CatalogEntry(kind: kind, id: id, name: title, subtitle: subtitle,
-        artwork: art is String ? art : '', artist: artist);
+        artwork: art is String && (kind != CatalogKind.artist || verifiedArtistArtwork)
+            ? art : '', artist: artist, verifiedArtistArtwork: verifiedArtistArtwork,
+        creditedArtists: credits.artistCredits);
     }
     return entries.values.toList();
   }
@@ -817,11 +891,155 @@ class YouTubeApiService {
     return parseEntries(jsonDecode(utf8.decode(response.bodyBytes))['contents'], kind);
   }
 
+  static String _catalogName(String value) =>
+      value.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// Each artist page is tied to its requested artist ID. Only genuine
+  /// artist headers and artist-scoped shelves supply the artist portrait,
+  /// tracks, and releases; related artists and recommendations are excluded.
+  static CatalogPage parseArtistPage(CatalogEntry entry, Object? data) {
+    if (entry.kind != CatalogKind.artist || !entry.id.startsWith('UC')) {
+      return (entry: entry, tracks: <Song>[], albums: <CatalogEntry>[]);
+    }
+    String image(Object? node) {
+      if (node is! Map) return '';
+      if (node['thumbnails'] case List images) {
+        for (final item in images.reversed.whereType<Map>()) {
+          final url = item['url'];
+          if (url is String && _validArtistImage(url)) return url;
+        }
+      }
+      for (final key in ['thumbnail', 'musicThumbnailRenderer',
+          'croppedSquareThumbnailRenderer', 'foregroundThumbnail']) {
+        final url = image(node[key]);
+        if (url.isNotEmpty) return url;
+      }
+      return '';
+    }
+
+    // Never use an album-cover candidate here. Existing entry.artwork is
+    // either an authentic artist search card or empty (seeded song route).
+    var artwork = entry.verifiedArtistArtwork && _validArtistImage(entry.artwork)
+        ? entry.artwork : '';
+    for (final type in ['musicImmersiveHeaderRenderer',
+        'musicVisualHeaderRenderer', 'musicDetailHeaderRenderer']) {
+      for (final header in _renderers(data is Map ? data['header'] : null, type)) {
+        final name = _firstRun(header['title']).trim();
+        if (_catalogName(name) != _catalogName(entry.name)) continue;
+        final id = header['navigationEndpoint']?['browseEndpoint']?['browseId'];
+        if (id != null && id != entry.id) continue;
+        final candidate = image(header['foregroundThumbnail']);
+        final portrait = candidate.isNotEmpty ? candidate : image(header['thumbnail']);
+        if (portrait.isNotEmpty) {
+          artwork = portrait;
+          break;
+        }
+      }
+    }
+    final resolved = CatalogEntry(kind: entry.kind, name: entry.name,
+        id: entry.id, subtitle: entry.subtitle, artist: entry.artist,
+        artwork: artwork, isArtistCatalog: true,
+        verifiedArtistArtwork: artwork.isNotEmpty);
+    final songs = <String, Song>{};
+    final releases = <String, CatalogEntry>{};
+    bool matchingArtists(List<RecordingArtistCredit> artists, String id) =>
+        artists.any((credit) => credit.id == id);
+    Iterable<Map> artistSections(Object? node) sync* {
+      if (node is List) {
+        for (final child in node) {
+          yield* artistSections(child);
+        }
+      } else if (node is Map) {
+        for (final renderer in ['musicShelfRenderer', 'musicCarouselShelfRenderer']) {
+          if (node[renderer] case Map shelf) {
+            yield shelf;
+            return;
+          }
+        }
+        // Follow the artist browse page's section containers only. Do not
+        // recurse through individual recommendation cards or other renderers.
+        if (node['tabRenderer'] case Map tab) {
+          if (tab['selected'] != false) yield* artistSections(tab['content']);
+          return;
+        }
+        if (node['tabs'] case List tabs) {
+          final selected = tabs.where((t) => t is Map &&
+              t['tabRenderer']?['selected'] == true).toList();
+          yield* artistSections(selected.isNotEmpty ? selected
+              : tabs.length == 1 ? tabs : const []);
+        }
+        for (final key in ['contents', 'content', 'sectionListRenderer',
+            'singleColumnBrowseResultsRenderer', 'twoColumnBrowseResultsRenderer',
+            'secondaryContents']) {
+          yield* artistSections(node[key]);
+        }
+      }
+    }
+    for (final shelf in artistSections(data)) {
+        final name = _catalogName(_firstRun(shelf['title'] ??
+          shelf['header']?['musicCarouselShelfBasicHeaderRenderer']?['title']));
+        final isSongs = const {'songs', 'top songs', 'popular songs'}.contains(name);
+        final isLatest = const {'latest release', 'latest releases',
+            'new release', 'new releases'}.contains(name);
+        final isAlbums = const {'albums', 'latest albums', 'singles',
+            'singles & eps', 'singles and eps', 'eps'}.contains(name);
+        if (!isSongs && !isLatest && !isAlbums) continue;
+        if (isSongs) {
+          for (final item in parseCatalogTracks(shelf['contents'], fromPlaylist: true)) {
+            // Reject explicit mismatched artists. No cross-recording attribution.
+            final typed = item.artistCredits;
+            if (typed.isNotEmpty && !matchingArtists(typed, entry.id)) continue;
+            if (typed.isEmpty &&
+                (item.artistIsUploader || item.artistId != entry.id)) continue;
+            final song = item.toSong();
+            if (AiCatalogPolicy.allowsSong(song)) {
+              songs.putIfAbsent(song.id, () => song);
+            }
+          }
+        } else {
+          for (final album in parseEntries(shelf['contents'], CatalogKind.album)) {
+            // Artist shelf is rooted at the selected artist; reject album
+            // cards explicitly credited to a different artist.
+            if (album.creditedArtists.isNotEmpty) {
+              if (!matchingArtists(album.creditedArtists, entry.id)) continue;
+            } else if (album.artist.isNotEmpty &&
+                !album.artist.split(', ').any((name) =>
+                    _catalogName(name) == _catalogName(entry.name))) {
+              continue;
+            }
+            final old = releases[album.id];
+            if (old == null || (isLatest && !old.isLatestRelease)) {
+              releases[album.id] = CatalogEntry(
+                  kind: album.kind, id: album.id, name: album.name,
+                  subtitle: album.subtitle, artist: album.artist,
+                  artwork: album.artwork, isLatestRelease: isLatest,
+                  creditedArtists: album.creditedArtists);
+            }
+          }
+        }
+    }
+    // Only a provider-labelled latest shelf establishes a latest release.
+    // Album shelf order alone isn't sufficient proof of a release date.
+    return (entry: resolved, tracks: songs.values.toList(),
+        albums: releases.values.toList());
+  }
+
+  static bool _validArtistImage(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null && uri.scheme == 'https' && uri.userInfo.isEmpty &&
+        !uri.hasFragment && const {
+          'yt3.googleusercontent.com', 'yt3.ggpht.com',
+          'lh3.googleusercontent.com', 'lh3.ggpht.com',
+        }.contains(uri.host);
+  }
+
   Future<CatalogPage> loadPage(CatalogEntry entry) async {
-    final contents = await _browseCatalog(entry.id);
-    final artist = entry.kind == CatalogKind.artist;
-    final albums = artist ? parseEntries(contents, CatalogKind.album) : <CatalogEntry>[];
-    // Only the album shelf belongs to this record. Exclude suggested releases.
+    final contents = await _browseCatalog(entry.id,
+        includeHeader: entry.kind == CatalogKind.artist);
+    if (entry.kind == CatalogKind.artist) {
+      return parseArtistPage(entry, contents);
+    }
+    // Only the requested album shelf belongs to this record.
     final shelf = _renderers(contents, 'musicShelfRenderer').firstOrNull ??
         _renderers(contents, 'musicPlaylistShelfRenderer').firstOrNull;
     final rows = parseCatalogTracks(shelf ?? contents, fromPlaylist: true);
@@ -832,15 +1050,18 @@ class YouTubeApiService {
         videoId: item.videoId,
         title: item.title,
         channelTitle: title != 'YouTube Music' && title.isNotEmpty ? title
-            : artist ? entry.name : entry.artist,
+            : entry.artist,
         thumbnailUrl: item.thumbnailUrl.isEmpty ? entry.artwork : item.thumbnailUrl,
         duration: item.duration,
-        album: artist ? item.album : entry.name,
-        albumId: artist ? item.albumId : entry.id,
-        artistId: artist && item.artistId.isEmpty ? entry.id : item.artistId,
+        album: entry.name,
+        albumId: entry.id,
+        artistId: item.artistId,
+        artistCredits: item.artistCredits,
+        artistIsUploader: item.artistIsUploader,
       ).toSong());
     }
-    return (entry: entry, tracks: tracks.where(AiCatalogPolicy.allowsSong).toList(), albums: albums);
+    return (entry: entry, tracks: tracks.where(AiCatalogPolicy.allowsSong).toList(),
+        albums: <CatalogEntry>[]);
   }
 
 
@@ -880,7 +1101,7 @@ class YouTubeApiService {
   }
 
   Future<Object?> _browseCatalog(String id,
-      {String? params, bool usePreview = true}) async {
+      {String? params, bool usePreview = true, bool includeHeader = false}) async {
     final response = _webPreview && usePreview
         ? await http
             .get(Uri.http(_previewHost, '/browse', {
@@ -892,7 +1113,11 @@ class YouTubeApiService {
     if (response.statusCode != 200) {
       throw StateError('YouTube Music browse unavailable');
     }
-    return jsonDecode(response.body)['contents'];
+    final body = jsonDecode(response.body);
+    return includeHeader ? {
+      'header': body['header'],
+      'contents': body['contents'],
+    } : body['contents'];
   }
 
   Future<YouTubeSearchResult> playlistTracks(String browseId) async {
@@ -1089,6 +1314,8 @@ class YouTubeApiService {
         thumbnailUrl: image is String ? image : '', duration: duration,
         album: credits.album, albumId: credits.albumId,
         artistId: credits.artistId,
+                  artistCredits: credits.artistCredits,
+                  artistIsUploader: credits.artistIsUploader,
         catalogAiDisclosed: AiCatalogPolicy.recordDisclosure(id, row),
       ));
     }
@@ -1141,6 +1368,9 @@ class YouTubeApiService {
                 'text', 'runs', 0, 'navigationEndpoint', 'watchEndpoint'])) : null);
         final id = read(row, ['playlistItemData', 'videoId']) ??
             read(watch, ['videoId']);
+        final watchId = read(watch, ['videoId']);
+        // Never attach one recording's visible card to a different watch ID.
+        if (watchId != null && watchId != id) return;
         final type = read(watch, [
           'watchEndpointMusicSupportedConfigs',
           'watchEndpointMusicConfig',
@@ -1175,6 +1405,15 @@ class YouTubeApiService {
                   'text', 'runs']) case List runs) ...runs,
         ]);
         if (title is! String || title.trim().isEmpty) return;
+        // Account likes can include ordinary YouTube videos. A playlist
+        // membership or a channel name alone is not music classification.
+        // Untyped legacy rows need both catalog artist and album evidence.
+        if (fromAccountLikes &&
+            type != 'MUSIC_VIDEO_TYPE_ATV' &&
+            type != 'MUSIC_VIDEO_TYPE_OMV' &&
+            !(type == null && credits.artistId.isNotEmpty &&
+              credits.albumId.isNotEmpty && credits.artist.isNotEmpty &&
+              credits.album.isNotEmpty)) return;
         final images = read(row, [
           'thumbnail',
           'musicThumbnailRenderer',
@@ -1202,6 +1441,8 @@ class YouTubeApiService {
                   duration: duration,
                   album: credits.album,
                   artistId: credits.artistId,
+                  artistCredits: credits.artistCredits,
+                  artistIsUploader: credits.artistIsUploader,
                   albumId: credits.albumId,
                   catalogAiDisclosed: disclosed,
                 ));
@@ -1503,6 +1744,7 @@ class YouTubeApiService {
           videoId: videoId,
           title: (data['title'] ?? 'YouTube Video').toString(),
           channelTitle: (data['author_name'] ?? 'YouTube').toString(),
+                artistIsUploader: true,
           thumbnailUrl: (data['thumbnail_url'] ?? '').toString(),
         );
       }
@@ -1512,6 +1754,7 @@ class YouTubeApiService {
       videoId: videoId,
       title: 'YouTube Video ($videoId)',
       channelTitle: 'Official YouTube Player',
+                artistIsUploader: true,
       thumbnailUrl: 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
     );
   }
@@ -1546,6 +1789,7 @@ class YouTubeApiService {
                     videoId: video.id.value,
                     title: video.title,
                     channelTitle: video.author,
+                artistIsUploader: true,
                     thumbnailUrl: video.thumbnails.highResUrl,
                   ))
               .toList(),
@@ -1606,6 +1850,7 @@ class YouTubeApiService {
           title: _decodeEntities((snippet['title'] ?? 'Untitled').toString()),
           channelTitle: _decodeEntities(
               (snippet['channelTitle'] ?? 'YouTube').toString()),
+                artistIsUploader: true,
           thumbnailUrl: thumbUrl,
           catalogAiDisclosed: AiCatalogPolicy.recordDisclosure(videoId, raw) ||
               AiCatalogPolicy.recordDisclosure(videoId, snippet),
@@ -1646,6 +1891,7 @@ class YouTubeApiService {
                     _decodeEntities((item['title'] ?? 'Untitled').toString()),
                 channelTitle: _decodeEntities(
                     (item['channel_title'] ?? 'YouTube').toString()),
+                artistIsUploader: true,
                 thumbnailUrl: (item['thumbnail_url'] ?? '').toString(),
                 catalogAiDisclosed: AiCatalogPolicy.recordDisclosure(
                     (item['video_id'] ?? '').toString(), item),

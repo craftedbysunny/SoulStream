@@ -26,10 +26,12 @@ import 'soul_chat_screen.dart';
 typedef AutoTabScreen = SoulTabScreen;
 
 class SoulTabScreen extends StatefulWidget {
-  const SoulTabScreen({super.key, this.active, this.fetch});
+  const SoulTabScreen({super.key, this.active, this.fetch, this.weather, this.listening});
   final ValueListenable<bool>? active;
   @visibleForTesting
   final SoulFetch? fetch;
+  @visibleForTesting final WeatherAtmosphere? weather;
+  @visibleForTesting final ListeningContext? listening;
 
   @override
   State<SoulTabScreen> createState() => _SoulTabScreenState();
@@ -37,8 +39,8 @@ class SoulTabScreen extends StatefulWidget {
 
 class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserver {
   final _player = PlayerManager();
-  final _listening = ListeningContext.instance;
-  final _atmosphere = WeatherAtmosphere.instance;
+  late final _listening = widget.listening ?? ListeningContext.instance;
+  late final _atmosphere = widget.weather ?? WeatherAtmosphere.instance;
   final _auth = YouTubeMusicAuth();
   final _memory = ListeningMemory();
   late final _observer = ListenObserver(_memory);
@@ -50,6 +52,8 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
   bool _permissionChecked = false;
   bool _locating = false;
   bool _refreshLocationOnResume = false;
+  bool _autoLocationAttempted = false;
+  int _locationEpoch = 0;
   String? _locationError;
   late int _session;
   late bool _personal, _original;
@@ -184,6 +188,10 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
       _hadHistory = false;
     }
     _personal = _permitted;
+    if (!_personal || !_listening.useLocation) {
+      _autoLocationAttempted = false;
+      _locationEpoch++;
+    }
     _original = original;
     _preferences = _preferenceKey;
     _session = _auth.sessionRevision;
@@ -228,6 +236,8 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
 
   void _visibility() {
     if (!_ready) return;
+    _locationEpoch++;
+    _autoLocationAttempted = false;
     _ticket++;
     _loader.cancel();
     _permissionChecked = false;
@@ -245,6 +255,29 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
       _refreshLocationOnResume = false;
       if (_permitted && _listening.useLocation) unawaited(_locationAction());
     }
+  }
+
+  bool _locationScope(int epoch) => mounted && _active && _permitted &&
+      _listening.useLocation && _locationEpoch == epoch;
+
+  void _maybeAutoLocation() {
+    if (!_ready || !_active || !_permissionChecked || !_permitted ||
+        !_listening.useLocation || _locating || _autoLocationAttempted) return;
+    _autoLocationAttempted = true; // one bounded attempt per open/resume
+    if (!_atmosphere.needsLocationRefresh) return;
+    final epoch = _locationEpoch;
+    setState(() { _locating = true; _locationError = null; });
+    unawaited(_atmosphere.refresh(force: true,
+        shouldContinue: () => _locationScope(epoch)).then((_) {
+      if (_locationScope(epoch)) setState(() =>
+          _locationError = _atmosphere.weatherRefreshMessage);
+    }).whenComplete(() {
+      if (!mounted) return;
+      setState(() => _locating = false);
+      // If the tab closed/reopened mid-fetch, allow the new activation's one
+      // attempt. Never loop failed requests in the same foreground session.
+      if (_locationEpoch != epoch) _maybeAutoLocation();
+    }));
   }
 
   Future<void> _locationAction() async {
@@ -279,12 +312,12 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
         _refreshLocationOnResume = true;
         return;
       }
-      await _atmosphere.refresh(promptPermission: false, force: true);
-      if (mounted && _active && _permitted) {
-        if (!_atmosphere.locationActive || _atmosphere.liveWeather == null) {
-          setState(() => _locationError =
-              'Could not fetch current weather. Check your connection and refresh again.');
-        }
+      _autoLocationAttempted = true;
+      final epoch = _locationEpoch;
+      await _atmosphere.refresh(promptPermission: false, force: true,
+          shouldContinue: () => _locationScope(epoch));
+      if (_locationScope(epoch)) {
+        setState(() => _locationError = _atmosphere.weatherRefreshMessage);
         unawaited(_load(checkPermission: true));
       }
     } catch (_) {
@@ -302,11 +335,15 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     bool current() => mounted && _active && _ticket == token;
     if (checkPermission && _personal) {
       try {
-        await _listening.refreshLocationPermission().timeout(const Duration(milliseconds: 700));
+        await _listening.refreshLocationPermission().timeout(const Duration(seconds: 3));
         if (!current()) return;
         _permissionChecked = true;
-        if (_listening.useLocation && _atmosphere.liveWeather != null) {
+        if (_listening.useLocation) {
+          _locationError = _atmosphere.weatherRefreshMessage;
+          _maybeAutoLocation();
+        } else {
           _locationError = null;
+          unawaited(_atmosphere.revalidateLocationAccess());
         }
       } catch (_) {
         if (!current()) return;
@@ -409,7 +446,8 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
       locate: _ready ? _locationAction : null,
       locationEnabled: _ready && _personal && _listening.useLocation,
       locationBusy: _locating,
-      locationError: _locationError,
+      locationError: _locationError ?? (_ready && _listening.useLocation && _personal
+          ? _atmosphere.weatherRefreshMessage : null),
       locationLabel: !_ready || _listening.enabled
           ? (_ready && !_player.personalizedRecommendations
                 ? 'Enable personalized recommendations'

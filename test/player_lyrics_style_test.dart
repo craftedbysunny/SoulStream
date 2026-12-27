@@ -2,13 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:soulstream/services/lyrics_appearance.dart';
+import 'package:soulstream/services/lyrics_meaning.dart';
 import 'package:soulstream/services/lyrics_service.dart';
 import 'package:soulstream/widgets/lyrics_credit.dart';
 import 'package:soulstream/widgets/timed_lyric_text.dart';
 
 void main() {
+  test('All historical styles migrate to a selectable equivalent', () {
+    for (final style in LyricsStyle.values) {
+      expect(LyricsStyle.available, contains(style.canonical));
+    }
+    expect(LyricsStyle.centerScroll.canonical, LyricsStyle.solsticeFlow);
+    expect(LyricsStyle.velvetSweep.canonical, LyricsStyle.rollingFocus);
+    expect(LyricsStyle.kinetic.canonical, LyricsStyle.solsticeKinetic);
+    expect(LyricsStyle.available.length, 7);
+  });
+
   testWidgets(
-      'Style opens directly, keeps all styles and persists the selection',
+      'Style chooser shows exactly the distinct families and persists the selection',
       (tester) async {
     SharedPreferences.setMockInitialValues({'lyrics_appearance_v1': 'classic'});
     final appearance = LyricsAppearance.instance;
@@ -20,22 +31,21 @@ void main() {
         ),
       ),
     ));
+    expect(find.byTooltip('Lyrics text size'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(find.text('BetterLyrics'), findsNothing);
     expect(find.textContaining('Sources'), findsNothing);
-    for (final style in [
-      LyricsStyle.karaoke,
-      LyricsStyle.bitChord,
-      LyricsStyle.spotlight,
-      LyricsStyle.underline,
-      LyricsStyle.stacked
-    ]) {
-      await tester.tap(find.text('Lyrics Style'));
+    for (final style in LyricsStyle.available) {
+      await tester.tap(find.byTooltip('Lyrics Style'));
       await tester.pumpAndSettle();
       expect(find.byWidgetPredicate((w) => w is SimpleDialog), findsOneWidget);
       expect(find.text('Retry automatically'), findsNothing);
-      for (final item in LyricsStyle.values) {
+      for (final item in LyricsStyle.available) {
         expect(find.text(item.label), findsOneWidget);
+      }
+      for (final hidden in LyricsStyle.values
+          .where((x) => !LyricsStyle.available.contains(x))) {
+        expect(find.text(hidden.label), findsNothing);
       }
       await tester.ensureVisible(find.text(style.label));
       await tester.tap(find.text(style.label));
@@ -43,6 +53,29 @@ void main() {
       expect(appearance.value, style);
       expect(prefs.getString('lyrics_appearance_v1'), style.name);
     }
+  });
+
+  testWidgets(
+      'Unsupported native translation is explained without disabling Hinglish',
+      (tester) async {
+    final service = LyricsMeaningService(supported: false, cancel: () {});
+    addTearDown(service.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: LyricsCredit(const LyricsResult(),
+                showStyle: true, meaningService: service))));
+    await tester.tap(find.byTooltip('Translate lyrics'));
+    await tester.pumpAndSettle();
+    final english = tester
+        .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'English'));
+    final hinglish = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Hinglish'));
+    expect(english.onChanged, isNull);
+    expect(hinglish.onChanged, isNotNull);
+    expect(find.byType(SwitchListTile), findsNWidgets(2));
+    expect(find.textContaining('English meaning is unavailable in this build'),
+        findsNothing);
+    expect(find.textContaining('model download'), findsNothing);
   });
 
   testWidgets('Only required links and contributor attribution remain',
@@ -63,9 +96,14 @@ void main() {
         link: Uri.https('unison.betterlyrics.org', '/song/1')));
     expect(find.text('Lyrics from Unison'), findsOneWidget);
     expect(find.text('Curator'), findsOneWidget);
-    expect(find.text('Lyrics Style'), findsOneWidget);
+    expect(find.text('Lyrics Style'), findsNothing);
+    expect(find.byTooltip('Lyrics Style'), findsOneWidget);
+    final button = find.ancestor(
+        of: find.byTooltip('Lyrics Style'), matching: find.byType(IconButton));
+    expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
     expect(tester.getCenter(find.text('Lyrics from Unison')).dx,
-        lessThan(tester.getCenter(find.text('Lyrics Style')).dx));
+        lessThan(tester.getCenter(find.byTooltip('Lyrics Style')).dx));
     expect(tester.getCenter(find.text('Curator')).dx,
         lessThan(tester.getCenter(find.byTooltip('Translate lyrics')).dx));
     expect(tester.takeException(), isNull);

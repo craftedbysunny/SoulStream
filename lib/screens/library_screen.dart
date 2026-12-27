@@ -48,7 +48,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final ScrobbleService _scrobbleService = ScrobbleService();
   final PageController _cardController = PageController(viewportFraction: 0.88);
   ListeningSnapshot? _cardStats;
-  int _cardPlays = -1, _cardMinutes = -1, _cardHistoryLength = -1;
+  int _cardPlays = -1, _cardMinutes = -1, _cardScopeRevision = -1;
 
   @override
   void dispose() {
@@ -342,10 +342,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 )
                 .toList(growable: false);
-            final cards = _buildExperienceCards(
-              playerManager: playerManager,
-              usage: usage,
-            );
+            final cards = _buildExperienceCards(usage: usage);
 
             return SoulRefreshWrapper(
               storySubject: 'your Library',
@@ -715,24 +712,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   List<Widget> _buildExperienceCards({
-    required PlayerManager playerManager,
     required UsageTracker usage,
   }) {
-    Map<Song, int> knownCounts() => {
-      for (final song in playerManager.history)
-        if (playerManager.playCountFor(song) > 0) song: playerManager.playCountFor(song),
-    };
-    // Avoid rebuilding the historical rank ledger every second while Home's
-    // usage ticker updates. Play starts, elapsed minutes and cleared history
-    // all invalidate this display snapshot.
+    // Rank only records belonging to the active local listening profile.
+    // The old general history is not account-scoped.
     if (_cardStats == null || _cardPlays != usage.totalPlays ||
         _cardMinutes != usage.totalListeningMinutes ||
-        _cardHistoryLength != playerManager.history.length) {
+        _cardScopeRevision != usage.scopeRevision) {
       _cardPlays = usage.totalPlays;
       _cardMinutes = usage.totalListeningMinutes;
-      _cardHistoryLength = playerManager.history.length;
+      _cardScopeRevision = usage.scopeRevision;
       _cardStats = ListeningSnapshot.build(usage.listeningDetails,
-          ListeningRange.allTime, DateTime.now(), knownAllTimePlayCounts: knownCounts());
+          ListeningRange.allTime, DateTime.now());
     }
     final stats = _cardStats!;
     final topSong = stats.songs.firstOrNull;
@@ -741,7 +732,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     void open(ListeningMetric metric) {
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ListeningDashboardScreen(initialMetric: metric,
-          usage: usage, knownPlayCounts: knownCounts),
+          usage: usage),
       ));
     }
 
@@ -768,7 +759,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _ExperienceStatCard(
         key: const Key('exp_card_artist'),
         gradientColors: const [Color(0xFF1D393B), Color(0xFF151F23)],
-        headline: topArtist?.name ?? 'Discovering',
+        headline: topArtist?.name ?? 'No artist yet',
         subtitle: 'TOP ARTIST',
         bottomSubtitle: topArtist == null ? 'Listen to begin' : '${topArtist.plays} recorded plays',
         memberSince: usage.memberSinceLabel,
@@ -906,7 +897,7 @@ class _ExperienceStatCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         const Text(
-                          'MEMBER SINCE',
+                          'LISTENING SINCE',
                           style: TextStyle(
                             color: Colors.white54,
                             fontSize: 9.5,
@@ -915,7 +906,7 @@ class _ExperienceStatCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          memberSince,
+                          memberSince.isEmpty ? 'Not recorded' : memberSince,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13.5,
@@ -1098,7 +1089,7 @@ class _LikedSongsScreenState extends State<_LikedSongsScreen> {
               .toList(growable: false);
           return RefreshIndicator(
             onRefresh: () async {
-              if (auth.likedSongsImportEnabled) await playerManager.syncYouTubeLikes();
+              if (auth.likedSongsImportEnabled) await playerManager.syncYouTubeLikes(force: true);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),

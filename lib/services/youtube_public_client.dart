@@ -283,6 +283,12 @@ Future<ResolvedAudio> _fetchCatalogAudio(String videoId,
       throw StateError('Track is unavailable right now');
     }
 
+    // A successful player response is not sufficient: it must belong to
+    // the selected recording, including when the provider redirects.
+    if (player['videoDetails']?['videoId'] != videoId) {
+      throw StateError('Audio recording identity could not be confirmed');
+    }
+
     final measured = player['playerConfig']?['audioConfig']?['loudnessDb'];
     if (measured is num && measured.isFinite) {
       if (_trackGain.length >= 128) _trackGain.remove(_trackGain.keys.first);

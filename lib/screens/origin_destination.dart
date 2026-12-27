@@ -50,9 +50,11 @@ class OriginDestination {
             name: source.name, id: source.id);
         final data = await catalog.loadPage(entry);
         if (data.tracks.isEmpty && data.albums.isEmpty) return null;
-        final artwork = data.tracks.firstOrNull?.imageUrl ?? '';
-        final decorated = CatalogEntry(kind: entry.kind, name: entry.name,
-            id: entry.id, artwork: artwork, artist: data.tracks.firstOrNull?.artist ?? '');
+        final decorated = album
+            ? CatalogEntry(kind: entry.kind, name: entry.name,
+                id: entry.id, artwork: data.tracks.firstOrNull?.imageUrl ?? '',
+                artist: data.tracks.firstOrNull?.artist ?? '')
+            : data.entry;
         return OriginDestination(source, album ? Icons.album : Icons.mic_none,
             CatalogScreen(entry: decorated, initialPage: (
               entry: decorated, tracks: data.tracks, albums: data.albums,

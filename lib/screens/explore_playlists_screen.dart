@@ -280,7 +280,7 @@ class _PlaylistTracksScreenState extends State<PlaylistTracksScreen> {
                       ),
                       title: Text(track.title,
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(track.channelTitle,
+                      subtitle: Text(track.displayArtist,
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                       trailing: TrackActions(song: queue[index]),
                       onTap: () => play(queue[index]),

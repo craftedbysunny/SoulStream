@@ -23,8 +23,7 @@ class DownloadLyricsStore {
   Future<void> _writes = Future.value();
   Future<void> _lookups = Future.value();
 
-  String _key(Song song) =>
-      '$_prefix${base64Url.encode(utf8.encode(song.id))}';
+  String _key(Song song) => '$_prefix${base64Url.encode(utf8.encode(song.id))}';
 
   static bool _eligible(LyricsResult result) =>
       result.provider == LyricsProvider.lrclib &&
@@ -45,22 +44,31 @@ class DownloadLyricsStore {
       );
 
   static Map<String, Object?> _encode(LyricsResult result) => {
-    'match': result.match.name,
-    'provider': result.provider?.name,
-    'plain': result.plainLyrics,
-    'isSynced': result.isSynced,
-    'credit': result.credit,
-    'link': result.link?.toString(),
-    'author': result.authorLink?.toString(),
-    'lines': result.syncedLines.map((line) => {
-      'at': line.timestamp.inMilliseconds,
-      'text': line.text,
-      'words': line.words.map((word) => {
-        'at': word.timestamp.inMilliseconds,
-        'text': word.text,
-      }).toList(),
-    }).toList(),
-  };
+        'match': result.match.name,
+        'provider': result.provider?.name,
+        'plain': result.plainLyrics,
+        'isSynced': result.isSynced,
+        if (result.verifiedInstrumentalTrack) 'verifiedInstrumentalTrack': true,
+        'credit': result.credit,
+        'link': result.link?.toString(),
+        'author': result.authorLink?.toString(),
+        'lines': result.syncedLines
+            .map((line) => {
+                  'at': line.timestamp.inMilliseconds,
+                  if (line.endTimestamp != null)
+                    'end': line.endTimestamp!.inMilliseconds,
+                  'text': line.text,
+                  'words': line.words
+                      .map((word) => {
+                            'at': word.timestamp.inMilliseconds,
+                            if (word.endTimestamp != null)
+                              'end': word.endTimestamp!.inMilliseconds,
+                            'text': word.text,
+                          })
+                      .toList(),
+                })
+            .toList(),
+      };
 
   static LyricsResult _decode(Map<String, dynamic> value) {
     if (value['provider'] != LyricsProvider.lrclib.name) {
@@ -71,8 +79,11 @@ class DownloadLyricsStore {
       match: LyricsMatch.values.byName(value['match'] as String),
       plainLyrics: value['plain'] as String,
       isSynced: value['isSynced'] as bool,
+      verifiedInstrumentalTrack: value['verifiedInstrumentalTrack'] == true,
       credit: value['credit'] as String,
-      link: value['link'] is String ? Uri.tryParse(value['link'] as String) : null,
+      link: value['link'] is String
+          ? Uri.tryParse(value['link'] as String)
+          : null,
       authorLink: value['author'] is String
           ? Uri.tryParse(value['author'] as String)
           : null,
@@ -80,11 +91,17 @@ class DownloadLyricsStore {
         final line = item as Map<String, dynamic>;
         return LyricLine(
           timestamp: Duration(milliseconds: line['at'] as int),
+          endTimestamp: line['end'] is int
+              ? Duration(milliseconds: line['end'] as int)
+              : null,
           text: line['text'] as String,
           words: (line['words'] as List).map((item) {
             final word = item as Map<String, dynamic>;
             return LyricWord(
               timestamp: Duration(milliseconds: word['at'] as int),
+              endTimestamp: word['end'] is int
+                  ? Duration(milliseconds: word['end'] as int)
+                  : null,
               text: word['text'] as String,
             );
           }).toList(growable: false),
@@ -112,8 +129,12 @@ class DownloadLyricsStore {
   }
 
   String _identity(Song song) => jsonEncode([
-    song.id, song.title, song.artist, song.album, song.duration.inMilliseconds,
-  ]);
+        song.id,
+        song.title,
+        song.artist,
+        song.album,
+        song.duration.inMilliseconds,
+      ]);
 
   Future<void> save(Song song, LyricsResult result,
       {required bool Function() stillDownloaded}) {
@@ -146,10 +167,11 @@ class DownloadLyricsStore {
   }
 
   /// Only one selected-track lookup at a time. No bulk catalogue scan.
-  Future<void> prefetch(Song song,
-      {required bool Function() stillDownloaded}) {
-    if (song.id.isEmpty || song.title.trim().isEmpty ||
-        song.artist.trim().isEmpty || !sourceEnabled ||
+  Future<void> prefetch(Song song, {required bool Function() stillDownloaded}) {
+    if (song.id.isEmpty ||
+        song.title.trim().isEmpty ||
+        song.artist.trim().isEmpty ||
+        !sourceEnabled ||
         !_pending.add(_key(song))) return Future.value();
     _lookups = _lookups.then((_) async {
       try {
@@ -170,7 +192,7 @@ class DownloadLyricsStore {
   }
 
   Future<void> remove(Song song) => _serialize(() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key(song));
-  });
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_key(song));
+      });
 }

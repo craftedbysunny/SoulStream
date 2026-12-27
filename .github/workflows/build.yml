@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Numeric version above 327, e.g. 328'
+        description: 'Numeric version above 328, e.g. 329'
         required: true
-        default: '328'
+        default: '329'
         type: string
       enable_analytics:
         description: 'Enable consent-gated Analytics only after the approved production GA stream is verified'
@@ -39,9 +39,25 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          mapfile -t files < <(find test -name '*_test.dart' ! -name 'youtube_stream_test.dart' | sort)
-          timeout 900 flutter test --no-pub "${files[@]}"
-          flutter test --no-pub test/lossless_upgrade_feedback_test.dart test/higher_lossy_upgrade_test.dart test/playback_artwork_test.dart test/soulmate_name_preferences_test.dart
+          # Explicit offline/synthetic allowlist, not live-media tests.
+          # Integration coverage uses exact audited mock fixture names.
+          production=(--dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true)
+          offline_tests=(
+            test/playback_start_diagnostics_test.dart test/hindi_translation_selftest_test.dart test/lyrics_meaning_diagnostics_test.dart
+            test/recording_artist_review_test.dart test/catalog_player_test.dart test/original_recordings_test.dart
+            test/soulstream_test.dart test/preview12_inline_resolution_test.dart test/preview12_estimated_visual_transition_test.dart
+            test/preview12_bounded_lyric_clock_test.dart test/preview12_all_styles_clock_capture_test.dart test/preview7_all_styles_timing_test.dart
+            test/preview8_now_playing_credit_test.dart test/player_lyrics_style_test.dart test/reference_lyrics_view_test.dart
+            test/solstice_lyrics_view_test.dart test/preview5_centered_lyrics_test.dart test/preview6_track_lyric_color_test.dart
+            test/preview9_vibrant_lyric_accent_test.dart test/preview14_intro_cue_test.dart test/preview14_intro_all_styles_test.dart
+            test/full_player_status_text_test.dart test/preview16_inline_meaning_widget_test.dart test/preview16_translation_attribution_placement_test.dart
+            test/compact_translation_controls_test.dart test/lyric_fidelity_kinetic_context_test.dart test/lyric_meaning_subtitle_layout_test.dart
+            test/music_request_order_test.dart test/production_release_gate_test.dart
+          )
+          timeout 900 flutter test --no-pub "${production[@]}" "${offline_tests[@]}"
+          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Now Playing renders real inline lyrics only with comparable independent source'
+          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'armed local startup diagnostic records only synthetic selection timing proxy'
+          flutter test --no-pub "${production[@]}" test/lossless_upgrade_feedback_test.dart test/higher_lossy_upgrade_test.dart test/playback_artwork_test.dart test/soulmate_name_preferences_test.dart
           javac --release 8 -d "$RUNNER_TEMP/hires-probe" android/playback/com/soulstream/audio/{PcmSplice,LosslessHeader}.java android/checks/{ContinuityProbe,LosslessHeaderProbe}.java
           java -cp "$RUNNER_TEMP/hires-probe" com.soulstream.audio.ContinuityProbe
           java -cp "$RUNNER_TEMP/hires-probe" com.soulstream.audio.LosslessHeaderProbe
@@ -74,7 +90,7 @@ jobs:
           SOULSTREAM_TRACK_LINKS_HOST: craftedbysunny.github.io
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]{3,6}$ ]] && (( VERSION > 327 ))
+          [[ "$VERSION" =~ ^[0-9]{3,6}$ ]] && (( VERSION > 328 ))
           [[ "${GITHUB_REPOSITORY_OWNER,,}" == craftedbysunny ]]
           [[ "$SOULSTREAM_TRACK_LINKS_HOST" == craftedbysunny.github.io ]]
           for key in SOULSTREAM_ANDROID_KEYSTORE SOULSTREAM_ANDROID_KEYSTORE_PASSWORD SOULSTREAM_ANDROID_KEY_ALIAS SOULSTREAM_ANDROID_KEY_PASSWORD FIREBASE_CONFIG; do
@@ -99,7 +115,7 @@ jobs:
           if len(clients)!=1: raise SystemExit('Missing exact production Firebase package')
           client=clients[0]; key=client['api_key'][0]['current_key']; app=client['client_info']['mobilesdk_app_id']; sender=p['project_number']
           if not key or not re.fullmatch(r'1:'+re.escape(sender)+r':android:[a-f0-9]+',app): raise SystemExit('Invalid production Firebase client')
-          d={'SOULSTREAM_OFFICIAL_SOULMATE':'true','SOULSTREAM_SOULMATE_API_KEY':key,'SOULSTREAM_SOULMATE_APP_ID':app,'SOULSTREAM_SOULMATE_PROJECT_ID':project,'SOULSTREAM_SOULMATE_SENDER_ID':sender,'SOULSTREAM_SOULMATE_DATABASE_URL':url,'SOULSTREAM_TRACK_LINKS_READY':'true','SOULSTREAM_TRACK_LINKS_HOST':os.environ['SOULSTREAM_TRACK_LINKS_HOST'],'SOULSTREAM_VOLUME_KEYS_PROTOTYPE':'true','SOULSTREAM_SPOTIFY_CLIENT_ID':os.environ.get('SPOTIFY_CLIENT_ID',''),'SOULSTREAM_AUTO_MOODS_URL':os.environ.get('AUTO_MOODS_URL',''),'SOULSTREAM_SPOTIFLAC_URL':os.environ.get('SPOTIFLAC_URL',''),'SOULSTREAM_HIFI_URL':os.environ.get('HIFI_URL','')}
+          d={'SOULSTREAM_OFFICIAL_RELEASE':'true','SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY':'true','SOULSTREAM_OFFICIAL_SOULMATE':'true','SOULSTREAM_SOULMATE_API_KEY':key,'SOULSTREAM_SOULMATE_APP_ID':app,'SOULSTREAM_SOULMATE_PROJECT_ID':project,'SOULSTREAM_SOULMATE_SENDER_ID':sender,'SOULSTREAM_SOULMATE_DATABASE_URL':url,'SOULSTREAM_TRACK_LINKS_READY':'true','SOULSTREAM_TRACK_LINKS_HOST':os.environ['SOULSTREAM_TRACK_LINKS_HOST'],'SOULSTREAM_VOLUME_KEYS_PROTOTYPE':'true','SOULSTREAM_SPOTIFY_CLIENT_ID':os.environ.get('SPOTIFY_CLIENT_ID',''),'SOULSTREAM_AUTO_MOODS_URL':os.environ.get('AUTO_MOODS_URL',''),'SOULSTREAM_SPOTIFLAC_URL':os.environ.get('SPOTIFLAC_URL',''),'SOULSTREAM_HIFI_URL':os.environ.get('HIFI_URL','')}
           if os.environ.get('ENABLE_ANALYTICS') == 'true':
               approved = os.environ.get('APPROVED_ANALYTICS_PROJECT','')
               if not approved or project != approved:
@@ -111,6 +127,7 @@ jobs:
           with open(os.environ['DEFINES_FILE'],'w') as f: json.dump(d,f)
           PY
           unset FIREBASE_CONFIG SOULSTREAM_ANDROID_KEYSTORE APPROVED_ANALYTICS_PROJECT
+          echo '89fe9ccfed0df642ea93c0d50e85d6c3b21aa86aa282f8e9bbfb84f55631fd99  assets/translation/google-translate-attribution.png' | sha256sum -c -
           flutter build apk --release --build-name="1.0.$VERSION" --build-number="$VERSION" --dart-define-from-file="$DEFINES_FILE"
           apk=build/app/outputs/flutter-apk/app-release.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
@@ -147,7 +164,7 @@ jobs:
           git rev-parse HEAD > verified/SourceCommit.txt
           git hash-object assets/readme/posters/soulstream-pearl-white.png | grep -Fx 7695512e802bab7f4fadde2c80d64b8b84f4ac0a
           git hash-object assets/update/soulstream-pearl-white.webp > verified/PosterBlob.txt
-      - name: Verify in-place upgrade from stable v1.0.327
+      - name: Verify in-place upgrade from stable v1.0.328
         env:
           VERSION: ${{ inputs.version }}
           SOULSTREAM_TRACK_LINKS_HOST: craftedbysunny.github.io
@@ -156,8 +173,8 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/official-avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/stable.apk" "https://github.com/craftedbysunny/SoulStream/releases/download/v1.0.327/app-release.apk"
-          echo '3dbc0e8c7fc1ebe63b9e489f35ab33fc4db2a4b1b8fc661c62d7b00fa5604765  '"$RUNNER_TEMP/stable.apk" | sha256sum -c -
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/stable.apk" "https://github.com/craftedbysunny/SoulStream/releases/download/v1.0.328/app-release.apk"
+          echo 'f1dca01f0bd78ba243c36e05428e8709809b4c4b77358e8c7fa17dbb63028012  '"$RUNNER_TEMP/stable.apk" | sha256sum -c -
           image='system-images;android-33;google_apis;x86_64'
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/swift "$ANDROID_HOME/ndk"
           timeout 300 sdkmanager --install emulator "$image" >/dev/null

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'cloudy_night.dart' show LakeSkyContinuation;
 import 'soulstream_logo.dart';
+import 'solstice_integration.dart';
 
 Color _fade(Color color, double opacity) =>
     color.withAlpha((opacity.clamp(0.0, 1.0) * 255).round());
@@ -32,11 +33,12 @@ class HomeMusicRefreshStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stationary = MediaQuery.disableAnimationsOf(context);
+    final seasonal = solsticeActiveOf(context);
     final label = gathering
         ? 'Gathering your picks'
         : pullProgress >= 1
-        ? 'Release to refresh'
-        : 'Pull to refresh';
+            ? 'Release to refresh'
+            : 'Pull to refresh';
     return SizedBox(
       height: height,
       child: ClipRect(
@@ -47,18 +49,25 @@ class HomeMusicRefreshStage extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (skyEdgeColor case final color?)
+                if (seasonal) const SolsticeRefreshBackdrop(),
+                if (!seasonal && skyEdgeColor != null)
                   DecoratedBox(
                     key: const ValueKey('home-refresh-sky'),
-                    decoration: BoxDecoration(gradient: LinearGradient(
-                      begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                      colors: [Color.lerp(color, const Color(0xff728aa9), .08)!, color],
+                    decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(
+                            skyEdgeColor!, const Color(0xff728aa9), .08)!,
+                        skyEdgeColor!
+                      ],
                     )),
                   ),
-                if (skyContinuation case final continuation?)
+                if (!seasonal && skyContinuation != null)
                   CustomPaint(
                     key: const ValueKey('home-refresh-cloud-sky'),
-                    painter: _HomePullSkyPainter(continuation),
+                    painter: _HomePullSkyPainter(skyContinuation!),
                   ),
                 if (!releasing)
                   CustomPaint(
@@ -93,9 +102,11 @@ class HomeMusicRefreshStage extends StatelessWidget {
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(color: Colors.white.withValues(alpha: .87),
-                            shadows: const [Shadow(color: Colors.black87, blurRadius: 5)]),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white.withValues(alpha: .87),
+                          shadows: const [
+                            Shadow(color: Colors.black87, blurRadius: 5)
+                          ]),
                     ),
                   ),
               ],
