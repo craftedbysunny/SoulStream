@@ -2081,7 +2081,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byKey(const ValueKey('now_playing_lyric_credit_footer')),
             findsNothing);
-        expect(find.text('lrc.red'), findsOneWidget);
+        expect(find.text('lrc.red'), findsNothing);
         expect(find.text('Morning light', findRichText: true), findsWidgets);
         expect(tester.takeException(), isNull);
       } finally {
