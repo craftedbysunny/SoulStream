@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'audio_sources.dart';
-import 'youtube_js_audio_source.dart';
+import 'package:soulstream/services/audio_sources.dart';
+import 'package:soulstream/services/youtube_js_audio_source.dart';
 
 /// Bridge address. Same storage shape as the other optional endpoints, but
 /// kept out of [AudioEndpoint] so the settings enum and its UI stay as-is.
