@@ -169,14 +169,14 @@ void main() {
     expect(nativeCalls.any((call) => call.method == 'startAppUpdate'), isFalse);
     await dismiss(tester);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(promptedKey), '1.0.327');
+    expect(prefs.getString(promptedKey), isNull);
     await tester.pump(const Duration(minutes: 10));
     expect(calls, 2, reason: 'shown release stops retry');
     expect(find.byType(Dialog), findsNothing);
     await unmount(tester);
   });
 
-  testWidgets('Later suppresses only its version on a fresh startup',
+  testWidgets('Later allows the same update again on a fresh startup',
       (tester) async {
     SharedPreferences.setMockInitialValues({promptedKey: '1.0.327'});
     var calls = 0;
@@ -187,17 +187,22 @@ void main() {
     await tester.pump(ForegroundUpdateScheduler.startupDelay);
     await tester.pumpAndSettle();
     expect(calls, 1);
-    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('GitHub Latest: 1.0.327'), findsOneWidget);
+    await dismiss(tester);
+    await tester.pump(ForegroundUpdateScheduler.idleInterval);
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(find.byType(Dialog), findsNothing, reason: 'same launch does not repeat the prompt');
     await unmount(tester);
 
     await mount(tester, (_) async {
       calls++;
-      return _release('1.0.328');
+      return _release('1.0.327');
     });
     await tester.pump(ForegroundUpdateScheduler.startupDelay);
     await tester.pumpAndSettle();
-    expect(calls, 2);
-    expect(find.text('GitHub Latest: 1.0.328'), findsOneWidget);
+    expect(calls, 3);
+    expect(find.text('GitHub Latest: 1.0.327'), findsOneWidget);
     await dismiss(tester);
     await unmount(tester);
   });
