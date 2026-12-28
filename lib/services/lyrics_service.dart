@@ -770,8 +770,10 @@ class LyricsService {
     if (a.length < 3 || a.length != b.length) return false;
     String normalize(String text) =>
         text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    // Independent synchronized providers can differ by a fraction of a beat.
+    // Keep exact recording/line identity and each source's own timing.
     bool close(Duration x, Duration y) =>
-        (x - y).abs() <= const Duration(milliseconds: 150);
+        (x - y).abs() <= const Duration(milliseconds: 750);
     final distinct = <String>{};
     for (var i = 0; i < a.length; i++) {
       final original = a[i], alternate = b[i];

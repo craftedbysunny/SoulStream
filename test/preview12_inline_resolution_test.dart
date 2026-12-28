@@ -124,8 +124,19 @@ void main() {
     expect(result.nowPlayingPreview, isNull);
     expect(requests.every((h) => h == 'lrc.red'), isTrue);
   });
+  test('same recording with modest independent timing differences shows preview',
+      () async {
+    final alternative = _alternative.replaceFirst('1.1s', '1.45s');
+    final result = await _fetch(fixture([], alternative: alternative));
+    expect(result.provider, LyricsProvider.lrcRed);
+    expect(result.requiredCreditLink?.host, 'lrc.red');
+    expect(result.nowPlayingPreview?.provider, LyricsProvider.betterLyrics);
+    expect(result.nowPlayingPreview?.needsCredit, isFalse);
+    expect(result.nowPlayingPreview?.syncedLines.first.timestamp,
+        const Duration(milliseconds: 1450));
+  });
   test(
-      'reject metadata-free, different line text, onset >150ms and missing explicit bounds',
+      'reject metadata-free, different line text, onset >750ms and missing explicit bounds',
       () async {
     for (final candidate in [
       (xml: _alternative, meta: null),
@@ -133,7 +144,7 @@ void main() {
         xml: _alternative.replaceFirst('Morning light', 'Different words'),
         meta: _meta
       ),
-      (xml: _alternative.replaceFirst('1.1s', '1.2s'), meta: _meta),
+      (xml: _alternative.replaceFirst('1.1s', '1.9s'), meta: _meta),
       (xml: _alternative.replaceFirst(' end="3s"', ''), meta: _meta),
       (xml: _alternative, meta: {..._meta, 'duration': 50}),
     ]) {
