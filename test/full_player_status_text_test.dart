@@ -137,7 +137,7 @@ void main() {
   });
 
   testWidgets(
-      'Private primary inline lyric is visible without source footer, no alternate or translation',
+      'Available primary inline lyric is visible without source footer, alternate or translation',
       (tester) async {
     const first = Duration(seconds: 2);
     const primaryLine = LyricLine(timestamp: first, text: 'Primary line');
@@ -164,17 +164,16 @@ void main() {
       englishMeaning: 'Secret synthetic translation',
     ))));
     expect(find.text('Primary line'),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+        findsOneWidget);
     expect(find.text('Alternate line'), findsNothing);
     expect(find.text('Secret synthetic translation'), findsNothing);
     expect(find.text('lrc.red'), findsNothing);
     expect(find.byType(TextButton), findsNothing);
     expect(find.text('Open lyrics'), findsNothing);
     expect(find.byKey(const ValueKey('inline_lyric_row')),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
-    if (privatePrimaryLyricReview)
-      await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
-    expect(opened, privatePrimaryLyricReview ? 1 : 0);
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
+    expect(opened, 1);
   });
 
   testWidgets(
@@ -247,7 +246,7 @@ void main() {
   });
 
   testWidgets(
-      'Private primary lyric fits compact width, intro respects actual onset, no provider label',
+      'Available primary lyric fits compact width, intro respects actual onset, no provider label',
       (tester) async {
     const line = LyricLine(timestamp: Duration(seconds: 2), text: 'Short line');
     final data = LyricsResult(
@@ -269,24 +268,22 @@ void main() {
                     ))))));
     await show(Duration.zero);
     final row = find.byKey(const ValueKey('inline_lyric_row'));
-    expect(row, privatePrimaryLyricReview ? findsOneWidget : findsNothing);
-    if (privatePrimaryLyricReview)
-      expect(tester.getSize(row).height, lessThanOrEqualTo(32.0));
+    expect(row, findsOneWidget);
+    expect(tester.getSize(row).height, lessThanOrEqualTo(32.0));
     expect(find.text('Open lyrics'), findsNothing);
     expect(find.byKey(const ValueKey('inline_lyric_row')),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+        findsOneWidget);
     expect(find.text('Short line'), findsNothing);
-    if (privatePrimaryLyricReview)
-      expect(
-          find.byKey(const ValueKey('instrumental_lyric_cue')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('instrumental_lyric_cue')), findsOneWidget);
     expect(find.text('lrc.red'), findsNothing);
     await show(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('Open lyrics'), findsNothing);
     expect(find.byKey(const ValueKey('inline_lyric_row')),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+        findsOneWidget);
     expect(find.text('Short line'),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+        findsOneWidget);
     expect(
         find.byKey(const ValueKey('inline_lyric_credit_footer')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -326,17 +323,16 @@ void main() {
           const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(find.text('One line'),
-          privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+          findsOneWidget);
       expect(find.text('Open lyrics'), findsNothing);
       expect(find.byKey(const ValueKey('inline_lyric_row')),
-          privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+          findsOneWidget);
       expect(
           find.byKey(const ValueKey('instrumental_lyric_cue')), findsNothing);
       final credit = host == 'lrc.red' ? 'lrc.red' : 'Lyrics from Unison';
       expect(find.widgetWithText(TextButton, credit), findsNothing);
-      if (privatePrimaryLyricReview)
-        await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
+      await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
     }
-    expect(opened, privatePrimaryLyricReview ? 2 : 0);
+    expect(opened, 2);
   });
 }
