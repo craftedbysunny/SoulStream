@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/diagnostics.dart';
 import '../services/playback_start_diagnostics.dart';
 import '../services/lyrics_meaning.dart';
-import '../widgets/lyrics_credit.dart';
 import '../services/listening_context.dart';
 import '../services/weather_atmosphere.dart';
 import 'gemini_activity_screen.dart';
@@ -226,7 +225,6 @@ class _TranslationSelfTestTileState extends State<_TranslationSelfTestTile> {
             const Text(
               'Compare one fixed Indian-language sample at a time. No song lyrics are used. Each test may download one language model using mobile data. Machine translation may be inaccurate.',
             ),
-            const LyricsMeaningAttribution(),
             const Text(
               'Romanized Hindi may be identified incorrectly or may not translate accurately. Language tags are normalized to the base language; no transliteration is performed.',
             ),

@@ -113,7 +113,7 @@ void main() {
   });
 
   testWidgets(
-      'Primary lyric preview has no credit/footer; dedicated actual attribution stays',
+      'Primary lyric preview and dedicated controls show no visual source credit',
       (tester) async {
     var opened = 0;
     final linked = <Uri>[];
@@ -153,9 +153,9 @@ void main() {
       linked.add(uri);
       return true;
     }))));
-    final credit = find.widgetWithText(TextButton, 'lrc.red');
-    expect(credit, findsOneWidget);
-    await tester.tap(credit);
-    expect(linked, [Uri.https('lrc.red', '/')]);
+    expect(find.widgetWithText(TextButton, 'lrc.red'), findsNothing);
+    expect(find.byTooltip('Translate lyrics'), findsOneWidget);
+    expect(find.byTooltip('Lyrics Style'), findsOneWidget);
+    expect(linked, isEmpty);
   });
 }

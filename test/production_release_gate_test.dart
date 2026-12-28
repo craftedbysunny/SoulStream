@@ -43,7 +43,7 @@ void main() {
     expect(calls, isNot(contains('unlockLocalAdmin')));
     await tester.pumpWidget(const SizedBox());
   }, skip: !official);
-  testWidgets('official translated result has full official graphic', (
+  testWidgets('official lyrics surface hides graphic while Legal retains it', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -54,8 +54,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.bySemanticsLabel('Powered by Google Translate'),
-      findsOneWidget,
+      findsNothing,
     );
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: LyricsMeaningAttribution())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Powered by Google Translate'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, skip: !official);
 }

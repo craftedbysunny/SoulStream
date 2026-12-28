@@ -70,12 +70,7 @@ void main() {
         ['English', 'Hinglish'],
       );
       for (final toggle in tester.widgetList<SwitchListTile>(switches)) {
-        final title = (toggle.title as Text).data;
-        if (title == 'English' && !privatePrimaryLyricReview) {
-          expect((toggle.subtitle as Text).data, 'Translate with Google');
-        } else {
-          expect(toggle.subtitle, isNull);
-        }
+        expect(toggle.subtitle, isNull);
         expect(toggle.dense, isTrue);
       }
       final en = find.widgetWithText(SwitchListTile, 'English');

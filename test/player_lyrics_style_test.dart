@@ -78,7 +78,7 @@ void main() {
     expect(find.textContaining('model download'), findsNothing);
   });
 
-  testWidgets('Only required links and contributor attribution remain',
+  testWidgets('Lyrics controls remain without visible provider credits',
       (tester) async {
     Future<void> show(LyricsResult data) => tester.pumpWidget(
         MaterialApp(home: Scaffold(body: LyricsCredit(data, showStyle: true))));
@@ -88,24 +88,22 @@ void main() {
     expect(find.textContaining('Genius'), findsNothing);
     await show(LyricsResult(
         provider: LyricsProvider.biniLyrics, link: Uri.https('lrc.red', '/')));
-    expect(find.text('lrc.red'), findsOneWidget);
+    expect(find.text('lrc.red'), findsNothing);
     await show(LyricsResult(
         provider: LyricsProvider.unison,
         credit: 'Curator',
         authorLink: Uri.https('unison.betterlyrics.org', '/curator/1'),
         link: Uri.https('unison.betterlyrics.org', '/song/1')));
-    expect(find.text('Lyrics from Unison'), findsOneWidget);
-    expect(find.text('Curator'), findsOneWidget);
+    expect(find.text('Lyrics from Unison'), findsNothing);
+    expect(find.text('Curator'), findsNothing);
     expect(find.text('Lyrics Style'), findsNothing);
     expect(find.byTooltip('Lyrics Style'), findsOneWidget);
     final button = find.ancestor(
         of: find.byTooltip('Lyrics Style'), matching: find.byType(IconButton));
     expect(tester.getSize(button).width, greaterThanOrEqualTo(48));
     expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
-    expect(tester.getCenter(find.text('Lyrics from Unison')).dx,
+    expect(tester.getCenter(find.byTooltip('Translate lyrics')).dx,
         lessThan(tester.getCenter(find.byTooltip('Lyrics Style')).dx));
-    expect(tester.getCenter(find.text('Curator')).dx,
-        lessThan(tester.getCenter(find.byTooltip('Translate lyrics')).dx));
     expect(tester.takeException(), isNull);
   });
 

@@ -102,8 +102,7 @@ class _SoulStreamAboutFooterState extends State<SoulStreamAboutFooter> {
       );
 }
 
-/// Legal notices and source acknowledgements in one place. Provider-specific
-/// links required next to displayed lyrics remain in the player.
+/// Legal notices and source acknowledgements in one place.
 class SoulStreamLegalScreen extends StatelessWidget {
   const SoulStreamLegalScreen(
       {super.key, this.version, required this.openLink});
@@ -155,8 +154,7 @@ class SoulStreamLegalScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             const Text('Thanks to the lyric providers and their contributors. '
-                'When a source requires a link alongside its lyrics, the lyric '
-                'view displays that credit as well.'),
+                'Provider links are listed here.'),
             for (final (name, url) in _sources)
               ListTile(
                   title: Text(name),

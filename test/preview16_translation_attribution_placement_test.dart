@@ -24,7 +24,7 @@ void main() {
   ], hinglish: false);
   for (final style in LyricsStyle.available) {
     testWidgets(
-        'dedicated ${style.name}: translation remains; official badge only default placement',
+        'dedicated ${style.name}: translation remains; no badge on lyric surface',
         (tester) async {
       const meaning = 'A synthetic translated line';
       const position = Duration(milliseconds: 1800);
@@ -52,15 +52,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(meaning).hitTestable(), findsOneWidget);
       expect(find.byType(LyricsMeaningAttribution), findsOneWidget);
-      expect(
-          badge(),
-          localLyricsTranslationReady && !privatePrimaryLyricReview
-              ? findsOneWidget
-              : findsNothing);
+      expect(badge(), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('non-lyric diagnostic graphic survives either placement',
+  testWidgets('non-lyric attribution graphic remains available for Legal',
       (tester) async {
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: LyricsMeaningAttribution())));
