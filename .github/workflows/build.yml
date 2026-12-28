@@ -62,7 +62,7 @@ jobs:
           flutter test --no-pub "${production[@]}" test/settings_and_recommendations_regression_test.dart --plain-name 'Settings opens local Diagnostics without a device credential'
           flutter test --no-pub --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true --dart-define=EXPECT_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
           flutter test --no-pub --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
-          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Now Playing renders real inline lyrics only with comparable independent source'
+          flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'Now Playing renders real inline lyrics with or without independent source'
           flutter test --no-pub "${production[@]}" test/player_and_transitions_test.dart --plain-name 'armed local startup diagnostic records only synthetic selection timing proxy'
           flutter test --no-pub "${production[@]}" test/lossless_upgrade_feedback_test.dart test/higher_lossy_upgrade_test.dart test/playback_artwork_test.dart test/soulmate_name_preferences_test.dart
           javac --release 8 -d "$RUNNER_TEMP/hires-probe" android/playback/com/soulstream/audio/{PcmSplice,LosslessHeader}.java android/checks/{ContinuityProbe,LosslessHeaderProbe}.java
