@@ -73,7 +73,7 @@ jobs:
           java -cp "$RUNNER_TEMP/update-probe" AppUpdatePolicyProbe
           java -cp "$RUNNER_TEMP/update-probe" AppUpdateTransferProbe
           flutter test --no-pub --dart-define=SOULSTREAM_TRACK_LINKS_READY=true --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io test/song_share_link_test.dart test/shared_song_screen_test.dart
-          flutter test --no-pub test/analytics_consent_test.dart test/analytics_events_test.dart test/firebase_analytics_adapter_test.dart test/app_update_tile_test.dart test/app_update_release_notes_test.dart test/download_service_test.dart test/soulmate_name_sheet_widget_test.dart test/soulmate_name_preferences_test.dart
+          flutter test --no-pub test/analytics_consent_test.dart test/analytics_events_test.dart test/firebase_analytics_adapter_test.dart test/app_update_tile_test.dart test/foreground_update_prompt_test.dart test/app_update_release_notes_test.dart test/download_service_test.dart test/soulmate_name_sheet_widget_test.dart test/soulmate_name_preferences_test.dart
           flutter test --no-pub \
             --dart-define=SOULSTREAM_OFFICIAL_ANALYTICS=true \
             --dart-define=SOULSTREAM_FIREBASE_API_KEY=synthetic-fixture-key-1234567890 \
