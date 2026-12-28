@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'glass_overlays.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_logo_service.dart';
@@ -28,17 +27,9 @@ class AppUpdateTile extends StatelessWidget {
   static Object? _dialogToken;
   static bool get _dialogOpen => _dialogToken != null;
   static String? _shownVersion;
-  static const _promptedKey = 'app_update_prompted_version';
-
-  static Future<void> _rememberShownVersion(String version) async {
-    // Session guard is immediate, even if preferences are unavailable.
+  static void _rememberShownVersion(String version) {
+    // Only suppress another prompt within the current app launch.
     _shownVersion = version;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_promptedKey, version);
-    } catch (_) {
-      // Failure to save a UI preference must not block the update dialog.
-    }
   }
 
   static Future<void> _show(
@@ -85,14 +76,17 @@ class AppUpdateTile extends StatelessWidget {
 }
 
 /// A process-local verified pending update. Its scheduler keeps trying while
-/// the app is active, and preference state only suppresses an already shown
-/// version (not every lookup for the next twelve hours on a fresh launch).
+/// the app is active. An already shown version is suppressed only for the
+/// current app launch, never persisted across fresh launches.
 class AutomaticAppUpdatePrompt {
   AutomaticAppUpdatePrompt({
     bool? enabled,
     this.checkRelease = AppUpdate.checkRelease,
     this.installedVersion = AppUpdate.installedVersion,
-  }) : enabled = enabled ?? (kReleaseMode && AppUpdateTile.available);
+  }) : enabled = enabled ?? (kReleaseMode && AppUpdateTile.available) {
+    // MainNavigationScreen creates one prompt for each fresh app session.
+    if (this.enabled) AppUpdateTile._shownVersion = null;
+  }
 
   final bool enabled;
   final Future<AppReleaseCheck> Function(String) checkRelease;
@@ -112,7 +106,6 @@ class AutomaticAppUpdatePrompt {
     }
     _checking = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (!context.mounted || !isForeground()) {
         return ForegroundUpdateOutcome.waitingForUi;
       }
@@ -125,7 +118,6 @@ class AutomaticAppUpdatePrompt {
       }
       final update = _pending;
       if (update == null ||
-          prefs.getString(AppUpdateTile._promptedKey) == update.version ||
           AppUpdateTile._shownVersion == update.version) {
         _pending = null;
         return ForegroundUpdateOutcome.settled;
@@ -251,7 +243,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
           ModalRoute.of(context)?.isCurrent != true) {
         return;
       }
-      unawaited(AppUpdateTile._rememberShownVersion(update.version));
+      AppUpdateTile._rememberShownVersion(update.version);
     });
   }
 
