@@ -101,19 +101,21 @@ void main() {
       () async {
     final requests = <String>[];
     final result = await _fetch(fixture(requests), only: LyricsProvider.lrcRed);
-    expect(result.nowPlayingPreview, isNull);
+    expect(result.nowPlayingPreview, same(result));
     expect(requests.every((h) => h == 'lrc.red'), isTrue);
   });
   test('429 stops extra provider calls and is not retried on cache hit',
       () async {
     final requests = <String>[];
     final service = fixture(requests, betterStatus: 429);
-    expect((await _fetch(service)).nowPlayingPreview, isNull);
+    expect((await _fetch(service)).nowPlayingPreview?.provider,
+        LyricsProvider.lrcRed);
     expect(requests.where((h) => h == 'api.betterlyrics.org'),
         hasLength(privatePrimaryLyricReview ? 0 : 1));
     expect(requests, isNot(contains('lyrics-api.boidu.dev')));
     final count = requests.length;
-    expect((await _fetch(service)).nowPlayingPreview, isNull);
+    expect((await _fetch(service)).nowPlayingPreview?.provider,
+        LyricsProvider.lrcRed);
     expect(requests, hasLength(count));
   });
   test('disabled alternatives do not get queried', () async {
@@ -121,7 +123,7 @@ void main() {
     await config.toggle(LyricsProvider.portato);
     final requests = <String>[];
     final result = await _fetch(fixture(requests));
-    expect(result.nowPlayingPreview, isNull);
+    expect(result.nowPlayingPreview, same(result));
     expect(requests.every((h) => h == 'lrc.red'), isTrue);
   });
   test('same recording with modest independent timing differences shows preview',
@@ -153,7 +155,7 @@ void main() {
           fixture([], alternative: candidate.xml, metadata: candidate.meta),
           rankByRecording: true);
       expect(result.provider, LyricsProvider.lrcRed);
-      expect(result.nowPlayingPreview, isNull);
+      expect(result.nowPlayingPreview, same(result));
     }
   });
 }

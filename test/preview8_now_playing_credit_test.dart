@@ -69,7 +69,7 @@ void main() {
     await LyricsSourcesConfig.instance.init();
   });
   test(
-      'Only completed equivalent existing optional-credit source changes the inline selection',
+      'An invalid alternative never hides or replaces the primary inline lyrics',
       () {
     final verified = alternate();
     final result = primary(verified);
@@ -103,17 +103,17 @@ void main() {
       ]),
     ]) {
       final original = primary(bad);
-      expect(original.nowPlayingPreview, isNull,
-          reason: 'unsafe or weaker alternative remains neutral');
+      expect(original.nowPlayingPreview, same(original),
+          reason: 'unsafe or weaker alternative keeps the real primary');
     }
     final noAlternative = primary();
-    expect(noAlternative.nowPlayingPreview, isNull);
+    expect(noAlternative.nowPlayingPreview, same(noAlternative));
     final uncredited = alternate();
     expect(uncredited.nowPlayingPreview, same(uncredited));
   });
 
   testWidgets(
-      'Private primary lyric layout has no credit/footer or placeholder; dedicated actual attribution stays',
+      'Primary lyric preview has no credit/footer; dedicated actual attribution stays',
       (tester) async {
     var opened = 0;
     final linked = <Uri>[];
@@ -131,23 +131,17 @@ void main() {
     final data = primary();
     await show(data);
     expect(find.text('Open lyrics'), findsNothing);
-    expect(find.byKey(const ValueKey('inline_lyric_row')),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
-    expect(find.text('Morning light', findRichText: true),
-        privatePrimaryLyricReview ? findsOneWidget : findsNothing);
+    expect(find.byKey(const ValueKey('inline_lyric_row')), findsOneWidget);
+    expect(find.text('Morning light', findRichText: true), findsOneWidget);
     expect(find.textContaining('Synthetic translation'), findsNothing);
     expect(find.widgetWithText(TextButton, 'lrc.red'), findsNothing);
     expect(
         find.byKey(const ValueKey('inline_lyric_credit_footer')), findsNothing);
-    if (privatePrimaryLyricReview) {
-      await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
-      expect(opened, 1);
-    } else {
-      expect(opened, 0);
-    }
+    await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
+    expect(opened, 1);
     await show(primary(alternate()));
     await tester.tap(find.byKey(const ValueKey('inline_lyric_row')));
-    expect(opened, privatePrimaryLyricReview ? 2 : 1);
+    expect(opened, 2);
     expect(find.text('Morning light', findRichText: true), findsOneWidget);
     expect(find.text('Open lyrics'), findsNothing);
     expect(find.textContaining('Synthetic translation'), findsNothing);

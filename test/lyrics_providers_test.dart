@@ -240,14 +240,14 @@ void main() {
     }));
     final first = await load(service, only:LyricsProvider.lrcRed);
     expect(first.needsCredit,true);
-    expect(first.compactPreview,isNull);
+    expect(first.compactPreview,same(first));
     final initialRequests = requests.length;
     await load(service, only:LyricsProvider.youtubeCaptions, id:'b0123456789');
-    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview,isNull,
+    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview?.provider,LyricsProvider.lrcRed,
         reason:'a different video ID must not fill this compact preview');
     expect(requests.length,initialRequests);
     await load(service, only:LyricsProvider.lrclib);
-    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview,isNull,
+    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview?.provider,LyricsProvider.lrcRed,
         reason:'metadata and duration without a matching timeline do not suffice');
     await load(service, only:LyricsProvider.youtubeCaptions);
     final before = requests.length;
@@ -258,10 +258,10 @@ void main() {
     expect(result.syncedLines.single.text,'Blue sky');
     expect(result.requiredCreditLink?.host,'lrc.red');
     expect(result.compactAlternative?.provider,LyricsProvider.youtubeCaptions);
-    expect(result.compactPreview,isNull,
-        reason:'Exact video alone is not permission to replace credited lyric content');
+    expect(result.compactPreview,same(result),
+        reason:'Exact video alone must not replace the primary lyric content');
     await config.toggle(LyricsProvider.youtubeCaptions);
-    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview,isNull,
+    expect((await load(service, only:LyricsProvider.lrcRed)).compactPreview?.provider,LyricsProvider.lrcRed,
         reason:'disabled provider must not reappear');
   });
 

@@ -1966,7 +1966,7 @@ void main() {
 
   for (final hasIndependentSource in [false, true]) {
     testWidgets(
-        'Now Playing renders real inline lyrics only with comparable independent source: $hasIndependentSource',
+        'Now Playing renders real inline lyrics with or without independent source: $hasIndependentSource',
         (tester) async {
       tester.view.physicalSize = const Size(390, 830);
       tester.view.devicePixelRatio = 1;
@@ -2046,7 +2046,9 @@ void main() {
         expect(player.lyrics.needsCredit, isTrue);
         if (!privatePrimaryLyricReview)
           expect(player.lyrics.nowPlayingPreview?.provider,
-              hasIndependentSource ? LyricsProvider.betterLyrics : null);
+              hasIndependentSource
+                  ? LyricsProvider.betterLyrics
+                  : LyricsProvider.lrcRed);
         await tester
             .pumpWidget(MaterialApp(home: PlayerScreen(lyricsNotifier: panel)));
         await tester.pump();
@@ -2059,18 +2061,14 @@ void main() {
               find.byKey(const ValueKey('now_playing_lyric_credit_footer'));
           expect(
               inline,
-              (privatePrimaryLyricReview || hasIndependentSource)
-                  ? findsOneWidget
-                  : findsNothing);
+              findsOneWidget);
           expect(footer, findsNothing);
           expect(find.byKey(const ValueKey('inline_lyric_credit_footer')),
               findsNothing);
           expect(find.text('lrc.red'), findsNothing);
           expect(
               find.text('Morning light', findRichText: true),
-              (privatePrimaryLyricReview || hasIndependentSource)
-                  ? findsOneWidget
-                  : findsNothing);
+              findsOneWidget);
           expect(find.text('Open lyrics'), findsNothing);
           expect(
               find.byTooltip('Lyrics').evaluate().length +

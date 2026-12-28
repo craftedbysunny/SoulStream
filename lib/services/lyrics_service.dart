@@ -337,20 +337,19 @@ class LyricsResult {
   // result remains intact for expanded lyrics and required attribution.
   final LyricsResult? compactAlternative;
 
-  /// Normal Now Playing is credit-free. Exact, already-resolved
-  /// optional-credit alternatives may display here; otherwise null means
-  /// only the neutral Open lyrics affordance. Dedicated Lyrics always uses
-  /// the original result with its mandatory source attribution.
+  /// Now Playing keeps the available synchronized lyric preview. Prefer a
+  /// verified independent alternative when present; otherwise retain the
+  /// original result. Dedicated Lyrics retains source attribution.
   LyricsResult? get compactPreview => nowPlayingPreview;
 
   LyricsResult? get nowPlayingPreview {
     if (!needsCredit) return this;
     final candidate = compactAlternative;
-    if (candidate == null) return null;
+    if (candidate == null) return this;
     return LyricsService._equivalentCreditOptional(candidate, this) &&
             LyricsSourcesConfig.instance.isEnabled(candidate.provider!)
         ? candidate
-        : null;
+        : this;
   }
 
   // These two catalogues require links where their lyrics are displayed.
@@ -595,7 +594,7 @@ class LyricsService {
           result.needsCredit &&
           result.isSynced &&
           result.match == LyricsMatch.recording &&
-          result.nowPlayingPreview == null) {
+          identical(result.nowPlayingPreview, result)) {
         final budget = Stopwatch()..start();
         const maximum = Duration(seconds: 4);
         for (final source in eligible.where((p) =>
