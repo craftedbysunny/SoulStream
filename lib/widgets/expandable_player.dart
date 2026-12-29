@@ -18,6 +18,7 @@ import 'liquid_glass.dart';
 import 'full_player_volume_keys.dart';
 import 'soulstream_logo.dart';
 import 'player_cover.dart';
+import 'spotify_canvas_cover.dart';
 import 'sweet_buttons.dart';
 
 /// Unified, continuously morphing Mini <-> Full-Screen music player overlay.
@@ -507,10 +508,17 @@ class _ExpandableMusicPlayerState extends State<ExpandableMusicPlayer> {
                                                       accumulation: .65,
                                                       child: edgeToEdgeCover &&
                                                               artMaskAlpha > 0
-                                                          ? _MorphingArtwork(
+                                                          ? SpotifyCanvasCover(
                                                               song: song,
-                                                              edgeFade:
-                                                                  artMaskAlpha)
+                                                              duration: duration,
+                                                              enabled: t >= .999 &&
+                                                                  !lyricsMode && !widget.hidden &&
+                                                                  AppPreferences.instance.spotifyCanvas,
+                                                              fallback: _MorphingArtwork(
+                                                                song: song,
+                                                                edgeFade: artMaskAlpha,
+                                                              ),
+                                                            )
                                                           : heroArtWidget),
                                                   if (artMaskAlpha > 0)
                                                     Opacity(

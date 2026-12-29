@@ -34,7 +34,8 @@ enum LyricsProvider {
   genius('Genius', 'Plain text fallback from song pages'),
   paxsenixApple('PaxSenix: Apple Music', 'Synchronized lyrics'),
   paxsenixSpotify('PaxSenix: Spotify', 'Synchronized lyrics'),
-  paxsenixMusixmatch('PaxSenix: Musixmatch', 'Synchronized lyrics');
+  paxsenixMusixmatch('PaxSenix: Musixmatch', 'Synchronized lyrics'),
+  simpMusic('SimpMusic', 'Synchronized lyrics for the exact video');
 
   final String label;
   final String subtitle;
@@ -521,7 +522,7 @@ class LyricsService {
     final eligible = config.order.where((p) {
       if (!config.isEnabled(p) || (only != null && p != only)) return false;
       if (p == LyricsProvider.youtubeCaptions ||
-          p == LyricsProvider.youtubeMusic) {
+          p == LyricsProvider.youtubeMusic || p == LyricsProvider.simpMusic) {
         return track.videoId.isNotEmpty;
       }
       return track.title.isNotEmpty && track.artist.isNotEmpty;

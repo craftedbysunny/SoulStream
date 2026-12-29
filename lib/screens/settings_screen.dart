@@ -1956,6 +1956,17 @@ class _AppearanceSettingsPage extends StatelessWidget {
             ),
           ),
           SwitchListTile(
+            secondary: const Icon(Icons.movie_outlined, color: Colors.white),
+            title: const Text('Spotify Canvas'),
+            subtitle: const Text('Show silent animated artwork in the full player when available.'),
+            value: prefs.spotifyCanvas,
+            onChanged: (value) => _runToggleAction(
+              context,
+              () => prefs.setSpotifyCanvas(value),
+              readError: () => prefs.saveError,
+            ),
+          ),
+          SwitchListTile(
             secondary:
                 const Icon(Icons.collections_outlined, color: Colors.white),
             title: const Text('Full-screen album & playlist artwork'),

@@ -97,15 +97,15 @@ void main() {
     expect(repaired.syncedLines.every((l)=>l.words.isEmpty),true);
   });
 
-  test('All fourteen sources are selectable and legacy settings migrate', () async {
-    expect(config.enabled, hasLength(14));
+  test('All fifteen sources are selectable and legacy settings migrate', () async {
+    expect(config.enabled, hasLength(15));
     SharedPreferences.setMockInitialValues({
       'lyrics_sources_order_v1': ['lrclibSearch','lrclibExact','lyricsPlus'],
       'lyrics_sources_enabled_v1': ['lrclibSearch'],
     });
     await config.init();
     expect(config.order.first, LyricsProvider.lrclib);
-    expect(config.order.toSet(), hasLength(14));
+    expect(config.order.toSet(), hasLength(15));
     expect(config.enabled, isNot(contains(LyricsProvider.lyricsPlus)));
     expect(config.enabled, contains(LyricsProvider.biniLyrics));
   });
@@ -160,6 +160,12 @@ void main() {
                 {'trackName':'Clouds','artistName':'Other','syncedLyrics':'[00:01]Other'},
                 {'trackName':'Clouds','artistName':'Cloud artist','syncedLyrics':lrc},
               ]);
+            case 'api-lyrics.simpmusic.org':
+              expect(url.path, '/v1/$video');
+              return json({'success':true,'data':[
+                {'videoId':video,'songTitle':'Clouds','artistName':'Cloud artist',
+                  'albumName':'Sky','durationSeconds':172,'syncedLyrics':lrc},
+              ]});
             case 'soulstream-auto-moods-api.onrender.com':
               expect(url.path, '/v1/lyrics/paxsenix');
               expect(req.method, 'POST');

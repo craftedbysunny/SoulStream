@@ -45,6 +45,7 @@ import '../widgets/solstice_lyrics_view.dart';
 import '../widgets/reference_lyrics_view.dart';
 import '../widgets/lyrics_credit.dart';
 import '../widgets/player_cover.dart';
+import '../widgets/spotify_canvas_cover.dart';
 import '../widgets/square_cover_motion.dart';
 import '../widgets/queue_player_style.dart';
 
@@ -1089,11 +1090,16 @@ class _PlayerScreenState extends State<PlayerScreen>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  PlayerCover(
-                    artwork: playerManager.artwork,
+                  SpotifyCanvasCover(
                     song: song,
-                    edgeFade: 1,
-                    placeholder: const Center(child: Icon(Icons.music_note)),
+                    duration: duration,
+                    enabled: AppPreferences.instance.spotifyCanvas,
+                    fallback: PlayerCover(
+                      artwork: playerManager.artwork,
+                      song: song,
+                      edgeFade: 1,
+                      placeholder: const Center(child: Icon(Icons.music_note)),
+                    ),
                   ),
                   const DecoratedBox(
                       decoration: BoxDecoration(
@@ -1267,14 +1273,25 @@ class _PlayerScreenState extends State<PlayerScreen>
                                             !playerManager.isBuffering,
                                         reduceMotion: reduce,
                                         accent: accent,
-                                        child: ArtworkThumb(
-                                          key: const ValueKey(
-                                              'square_player_cover_art'),
-                                          song: song,
-                                          nowPlaying: true,
-                                          size: size,
-                                          borderRadius: 24,
-                                          iconSize: size * .32,
+                                        child: SizedBox(
+                                          width: size, height: size,
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(24),
+                                            child: SpotifyCanvasCover(
+                                              song: song,
+                                              duration: duration,
+                                              enabled: AppPreferences.instance.spotifyCanvas &&
+                                                  (!widget.embedded || TickerMode.of(context)),
+                                              fallback: ArtworkThumb(
+                                                key: const ValueKey('square_player_cover_art'),
+                                                song: song,
+                                                nowPlaying: true,
+                                                size: size,
+                                                borderRadius: 24,
+                                                iconSize: size * .32,
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     );

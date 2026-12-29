@@ -12,6 +12,7 @@ class AppPreferences extends ChangeNotifier {
 
   static const _hinglishLyricsKey = 'lyrics_hinglish_v1';
   static const _fullScreenCoverArtKey = 'appearance_full_screen_cover_v1';
+  static const _spotifyCanvasKey = 'appearance_spotify_canvas_v1';
   static const _fullScreenPageArtworkKey = 'appearance_full_screen_page_artwork_v1';
 
   // Playback preferences (1-13)
@@ -75,6 +76,9 @@ class AppPreferences extends ChangeNotifier {
 
   bool _fullScreenCoverArt = true;
   bool get fullScreenCoverArt => _fullScreenCoverArt;
+
+  bool _spotifyCanvas = false;
+  bool get spotifyCanvas => _spotifyCanvas;
 
   bool _fullScreenPageArtwork = false;
   bool get fullScreenPageArtwork => _fullScreenPageArtwork;
@@ -154,6 +158,7 @@ class AppPreferences extends ChangeNotifier {
       _glassProgressiveBlur = prefs.getBool(_glassProgressiveBlurKey) ?? true;
       _hinglishLyrics = prefs.getBool(_hinglishLyricsKey) ?? true;
       _fullScreenCoverArt = prefs.getBool(_fullScreenCoverArtKey) ?? true;
+      _spotifyCanvas = prefs.getBool(_spotifyCanvasKey) ?? false;
       _fullScreenPageArtwork = prefs.getBool(_fullScreenPageArtworkKey) ?? false;
 
       _outputPrecision = prefs.getString(_outputPrecisionKey) ?? 'pcm16';
@@ -261,6 +266,12 @@ class AppPreferences extends ChangeNotifier {
         _fullScreenCoverArtKey, _fullScreenCoverArt, value,
         (v) => _fullScreenCoverArt = v,
         (prefs, v) => prefs.setBool(_fullScreenCoverArtKey, v),
+      );
+
+  Future<void> setSpotifyCanvas(bool value) => _setAudio(
+        _spotifyCanvasKey, _spotifyCanvas, value,
+        (v) => _spotifyCanvas = v,
+        (prefs, v) => prefs.setBool(_spotifyCanvasKey, v),
       );
 
   Future<void> setFullScreenPageArtwork(bool value) => _setAudio(

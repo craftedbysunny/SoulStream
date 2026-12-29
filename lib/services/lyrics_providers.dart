@@ -46,6 +46,7 @@ class _LyricsSources {
         LyricsProvider.paxsenixApple => _paxsenix('apple'),
         LyricsProvider.paxsenixSpotify => _paxsenix('spotify'),
         LyricsProvider.paxsenixMusixmatch => _paxsenix('musixmatch'),
+        LyricsProvider.simpMusic => _simpMusic(),
       };
 
   Map<String, String> get details => {
@@ -207,6 +208,32 @@ class _LyricsSources {
     return candidates;
   }
 
+  Future<LyricsResult> _simpMusic() async {
+    if (track.videoId.isEmpty) return empty;
+    final response = await _json('api-lyrics.simpmusic.org',
+      '/v1/${track.videoId}', const {});
+    if (response is! Map || response['data'] is! List) return empty;
+    for (final row in (response['data'] as List).whereType<Map>()) {
+      if (row['videoId'] != track.videoId) continue;
+      final match = _match({
+        'videoId': row['videoId'],
+        'title': row['songTitle'],
+        'artist': row['artistName'],
+        'album': row['albumName'],
+        'duration': row['durationSeconds'],
+      }, byVideo: true);
+      if (match == null) continue;
+      for (final input in [row['richSyncLyrics'], row['syncedLyrics']]) {
+        if (input is! String) continue;
+        final parsed = LyricsFormats.document(input);
+        if (parsed.isSynced && parsed.syncedLines.isNotEmpty) {
+          return parsed.attributed(LyricsProvider.simpMusic, confidence: match);
+        }
+      }
+    }
+    return empty;
+  }
+
   Future<LyricsResult> _paxsenix(String provider) async {
     const service = String.fromEnvironment(
       'SOULSTREAM_AUTO_MOODS_URL',
@@ -236,7 +263,7 @@ class _LyricsSources {
         'spotify' => LyricsProvider.paxsenixSpotify,
         _ => LyricsProvider.paxsenixMusixmatch,
       },
-      confidence: data['match'] == 'recording' && provider != 'musixmatch'
+      confidence: data['match'] == 'recording'
         ? LyricsMatch.recording : LyricsMatch.query,
     );
   }
