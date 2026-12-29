@@ -43,6 +43,9 @@ class _LyricsSources {
         LyricsProvider.kugou => _kugou(),
         LyricsProvider.lrclib => _lrclib(),
         LyricsProvider.genius => _genius(),
+        LyricsProvider.paxsenixApple => _paxsenix('apple'),
+        LyricsProvider.paxsenixSpotify => _paxsenix('spotify'),
+        LyricsProvider.paxsenixMusixmatch => _paxsenix('musixmatch'),
       };
 
   Map<String, String> get details => {
@@ -50,8 +53,13 @@ class _LyricsSources {
         if (track.seconds > 0) 'duration': track.seconds.toString(),
       };
 
-  Future<String> _read(Uri url, {int timeout = 2400}) async {
-    final request = http.Request('GET', url)..followRedirects = false;
+  Future<String> _read(Uri url, {int timeout = 2400, Map<String, Object>? body}) async {
+    final request = http.Request(body == null ? 'GET' : 'POST', url)
+      ..followRedirects = false;
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
     if (!kIsWeb) {
       final address = url.host == red ? contact : '$project/issues';
       request.headers['User-Agent'] = 'SoulStream/1.0 ($project; $address)';
@@ -197,6 +205,40 @@ class _LyricsSources {
       return delta(a.row).compareTo(delta(b.row));
     });
     return candidates;
+  }
+
+  Future<LyricsResult> _paxsenix(String provider) async {
+    const service = String.fromEnvironment(
+      'SOULSTREAM_AUTO_MOODS_URL',
+      defaultValue: 'https://soulstream-auto-moods-api.onrender.com',
+    );
+    final origin = Uri.tryParse(service);
+    if (origin == null || origin.scheme != 'https' || origin.host.isEmpty ||
+        origin.userInfo.isNotEmpty || track.seconds <= 0) return empty;
+    final result = await _read(origin.resolve('/v1/lyrics/paxsenix'),
+      timeout: 3800,
+      body: {
+        'provider': provider,
+        'title': track.title,
+        'artist': track.artist,
+        'album': track.album,
+        'duration': track.seconds,
+      },
+    );
+    if (result.isEmpty) return empty;
+    final data = jsonDecode(result);
+    if (data is! Map || data['document'] is! String) return empty;
+    final parsed = LyricsFormats.document(data['document'] as String);
+    if (!parsed.isSynced || parsed.syncedLines.isEmpty) return empty;
+    return parsed.attributed(
+      switch (provider) {
+        'apple' => LyricsProvider.paxsenixApple,
+        'spotify' => LyricsProvider.paxsenixSpotify,
+        _ => LyricsProvider.paxsenixMusixmatch,
+      },
+      confidence: data['match'] == 'recording' && provider != 'musixmatch'
+        ? LyricsMatch.recording : LyricsMatch.query,
+    );
   }
 
   Future<LyricsResult> _recording(bool binimum) async {

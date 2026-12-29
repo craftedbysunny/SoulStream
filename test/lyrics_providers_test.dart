@@ -97,15 +97,15 @@ void main() {
     expect(repaired.syncedLines.every((l)=>l.words.isEmpty),true);
   });
 
-  test('All eleven sources are selectable and legacy settings migrate', () async {
-    expect(config.enabled, hasLength(11));
+  test('All fourteen sources are selectable and legacy settings migrate', () async {
+    expect(config.enabled, hasLength(14));
     SharedPreferences.setMockInitialValues({
       'lyrics_sources_order_v1': ['lrclibSearch','lrclibExact','lyricsPlus'],
       'lyrics_sources_enabled_v1': ['lrclibSearch'],
     });
     await config.init();
     expect(config.order.first, LyricsProvider.lrclib);
-    expect(config.order.toSet(), hasLength(11));
+    expect(config.order.toSet(), hasLength(14));
     expect(config.enabled, isNot(contains(LyricsProvider.lyricsPlus)));
     expect(config.enabled, contains(LyricsProvider.biniLyrics));
   });
@@ -160,6 +160,20 @@ void main() {
                 {'trackName':'Clouds','artistName':'Other','syncedLyrics':'[00:01]Other'},
                 {'trackName':'Clouds','artistName':'Cloud artist','syncedLyrics':lrc},
               ]);
+            case 'soulstream-auto-moods-api.onrender.com':
+              expect(url.path, '/v1/lyrics/paxsenix');
+              expect(req.method, 'POST');
+              final payload = jsonDecode(req.body) as Map;
+              expect(payload['title'], 'Clouds');
+              expect(payload['duration'], 172);
+              expect(payload['provider'], switch(provider) {
+                LyricsProvider.paxsenixApple => 'apple',
+                LyricsProvider.paxsenixSpotify => 'spotify',
+                LyricsProvider.paxsenixMusixmatch => 'musixmatch',
+                _ => 'unexpected',
+              });
+              expect(req.headers['Authorization'], isNull);
+              return json({'document':lrc,'match':'recording'});
             case 'genius.com':
               if (url.path.endsWith('-lyrics')) {
                 return http.Response('<div data-lyrics-container="true">Blue <a>sky</a><br>Clouds</div>',200);

@@ -31,7 +31,10 @@ enum LyricsProvider {
   youtubeMusic('YouTube Music', 'Lyrics tab for the playing video'),
   kugou('KuGou', 'Line timing across languages'),
   lrclib('LRCLIB', 'Line timing by track or catalogue search'),
-  genius('Genius', 'Plain text fallback from song pages');
+  genius('Genius', 'Plain text fallback from song pages'),
+  paxsenixApple('PaxSenix: Apple Music', 'Synchronized lyrics'),
+  paxsenixSpotify('PaxSenix: Spotify', 'Synchronized lyrics'),
+  paxsenixMusixmatch('PaxSenix: Musixmatch', 'Synchronized lyrics');
 
   final String label;
   final String subtitle;
