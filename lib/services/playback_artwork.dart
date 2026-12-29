@@ -37,6 +37,7 @@ class PlaybackArtwork extends ChangeNotifier {
   ImageInfo? _frame;
   bool _exhausted = false;
   bool _preferMusicCatalog = false;
+  bool _requireMusicCatalog = false;
   String? _resolvedUrl;
   String? get resolvedUrl => _resolvedUrl;
   ImageProvider? forSong(Song song) => identical(song, _song) ? _image : null;
@@ -135,16 +136,19 @@ class PlaybackArtwork extends ChangeNotifier {
 
   void recoverIfMissing(Song song) {
     if (_exhausted && identical(song, _song) && _image == null) {
-      select(song, preferMusicCatalog: _preferMusicCatalog);
+      select(song, preferMusicCatalog: _preferMusicCatalog,
+          requireMusicCatalog: _requireMusicCatalog);
     }
   }
 
-  void select(Song? song, {bool preferMusicCatalog = false}) {
+  void select(Song? song, {bool preferMusicCatalog = false,
+      bool requireMusicCatalog = false}) {
     final ticket = ++_revision;
     _retry?.cancel();
     _cancelResolves();
     final retain = song != null && _song != null &&
-        _sameRecording(song, _song!) && _frame != null;
+        _sameRecording(song, _song!) && _frame != null &&
+        (!requireMusicCatalog || (_priority > 0 && _square(_frame!)));
     if (!retain) {
       _priority = -1;
       _image = null;
@@ -154,6 +158,7 @@ class PlaybackArtwork extends ChangeNotifier {
     }
     _song = song;
     _preferMusicCatalog = preferMusicCatalog;
+    _requireMusicCatalog = requireMusicCatalog;
     _exhausted = false;
     notifyListeners();
     if (song == null || song.isAsset) return;
@@ -161,6 +166,10 @@ class PlaybackArtwork extends ChangeNotifier {
   }
 
   Future<void> _initialArtwork(Song song, int ticket) async {
+    if (_requireMusicCatalog && song.isYouTubeMusic) {
+      await _musicCoverOnly(song, ticket);
+      return;
+    }
     if (!_preferMusicCatalog || !_needsCatalogArtwork(song)) {
       await _attempt(song, ticket, song.imageUrl, 0);
       return;
@@ -178,6 +187,53 @@ class PlaybackArtwork extends ChangeNotifier {
       }
     } catch (_) {
       // Keep only the existing recording frame if catalog/CDN lookup fails.
+    }
+  }
+
+  /// Ordinary music playback must never use a YouTube video frame as an
+  /// album cover. Preserve an exact local or catalog square, otherwise leave
+  /// the existing placeholder visible while the independent metadata lookup runs.
+  bool _catalogCoverUrl(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null && uri.scheme == 'https' && uri.userInfo.isEmpty &&
+        const {'lh3.googleusercontent.com', 'yt3.googleusercontent.com'}
+            .contains(uri.host);
+  }
+
+  Future<void> _musicCoverOnly(Song song, int ticket) async {
+    if (ticket != _revision || _priority > 0) return;
+    if (song.localCoverUri.isNotEmpty && _catalogCoverUrl(song.imageUrl)) {
+      try {
+        final bytes = await DownloadService().artworkFor(song.localCoverUri)
+            .timeout(const Duration(seconds: 3));
+        if (ticket != _revision) return;
+        if (bytes != null && bytes.isNotEmpty &&
+            await _resolve(MemoryImage(bytes), ticket, null, priority: 1) == null &&
+            _priority > 0) return;
+      } catch (_) {}
+    }
+    if (ticket != _revision) return;
+    if (_catalogCoverUrl(song.imageUrl)) {
+      try {
+        final failure = await _resolve(_network(song.imageUrl), ticket, song.imageUrl,
+            priority: 1, budget: const Duration(seconds: 4));
+        if (ticket != _revision || (failure == null && _priority > 0)) return;
+      } catch (_) {}
+    }
+    if (ticket != _revision) return;
+    try {
+      final exact = await _catalogFor(song);
+      if (ticket != _revision) return;
+      if (exact != null && _catalogCoverUrl(exact)) {
+        await _resolve(_network(exact), ticket, exact,
+            priority: 1, budget: const Duration(seconds: 4));
+      }
+    } catch (_) {}
+    if (ticket != _revision) return;
+    // Do not retain a failed image lookup for a later revisit.
+    if (_priority < 1) {
+      _catalogRequests.remove(song.youtubeVideoId);
+      _exhausted = true;
     }
   }
 

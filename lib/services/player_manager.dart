@@ -1780,7 +1780,7 @@ class PlayerManager extends ChangeNotifier {
             final position =
                 Duration(milliseconds: (data['position'] as num?)?.toInt() ?? 0);
             _currentSong = song;
-            artwork.select(song);
+            artwork.select(song, requireMusicCatalog: song.isYouTubeMusic);
             _duration = duration > Duration.zero ? duration : song.duration;
             _resumePosition = _validResumePosition(song, position);
             _position.value = _resumePosition!;
@@ -3073,7 +3073,8 @@ class PlayerManager extends ChangeNotifier {
       // Soulmate's verified remote metadata may come from oEmbed, which
       // returns video thumbnails instead of the recording's album cover.
       // Artwork selection never blocks opening or synchronizing audio.
-      artwork.select(song, preferMusicCatalog: _queueTitle == 'Soulmate');
+      artwork.select(song, preferMusicCatalog: _queueTitle == 'Soulmate',
+          requireMusicCatalog: song.isYouTubeMusic && _queueTitle != 'Soulmate');
       // Release old-track lyric work while the new audio source opens.
       _lyricsRequest++;
       _lyricsService.cancel();
@@ -3763,7 +3764,8 @@ class PlayerManager extends ChangeNotifier {
   bool get canRetryCurrentLyrics {
     final song = _currentSong;
     return song != null && !song.isLiveRadio && !song.isAsset &&
-        !_isLoadingLyrics && _lyrics.isEmpty;
+        !_isLoadingLyrics && (_lyrics.isEmpty ||
+            (!_lyrics.isSynced && !_lyrics.verifiedInstrumentalTrack));
   }
 
   Future<void> retryCurrentLyrics() async {

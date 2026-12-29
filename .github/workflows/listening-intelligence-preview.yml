@@ -27,13 +27,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true \
-            test/listening_intelligence_test.dart test/taste_session_test.dart test/listening_context_test.dart \
-            test/soul_ranking_test.dart test/soul_replay_test.dart test/session_discovery_test.dart \
-            test/home_recommendations_test.dart test/home_feed_session_test.dart \
-            test/weather_atmosphere_test.dart test/weather_recovery_test.dart test/listening_context_settings_permission_test.dart
-          flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true \
-            test/player_and_transitions_test.dart --name 'Continuation contract|real position stream teaches|opt-out clears learning|guest playback and restoring|Previous steps back'
+          mapfile -t tests < <(find test -type f -name '*_test.dart' ! -name 'youtube_stream_test.dart' | sort)
+          test "${#tests[@]}" -gt 0
+          flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true "${tests[@]}"
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

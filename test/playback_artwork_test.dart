@@ -487,6 +487,44 @@ void main() {
     expect(artwork.resolvedUrl, roomSong.imageUrl);
   });
 
+  testWidgets('Ordinary music uses only the exact square catalog cover',
+      (tester) async {
+    final ids = <String>[];
+    final urls = <String>[];
+    final provider = _TestCover();
+    final artwork = PlaybackArtwork(
+      catalogArtwork: (id) async { ids.add(id); return exact; },
+      network: (url) { urls.add(url); return provider; },
+    );
+    addTearDown(artwork.dispose);
+    artwork.select(roomSong, requireMusicCatalog: true);
+    await tester.pump();
+    expect(ids, [roomSong.youtubeVideoId]);
+    expect(urls, [exact]);
+    expect(artwork.frameForSong(roomSong), isNull);
+    provider.loaded();
+    await tester.pump();
+    await tester.pump();
+    expect(artwork.resolvedUrl, exact);
+    expect(artwork.frameForSong(roomSong), isNotNull);
+  });
+
+  testWidgets('Missing exact music cover keeps placeholder, never video thumbnail',
+      (tester) async {
+    final urls = <String>[];
+    final artwork = PlaybackArtwork(
+      catalogArtwork: (_) async => null,
+      refresh: (_) async => roomSong.imageUrl,
+      network: (url) { urls.add(url); return _TestCover(); },
+    );
+    addTearDown(artwork.dispose);
+    artwork.select(roomSong, requireMusicCatalog: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(urls, isEmpty);
+    expect(artwork.frameForSong(roomSong), isNull);
+  });
+
   testWidgets('Late room cover metadata never replaces a newer recording',
       (tester) async {
     final lookup = Completer<String?>();

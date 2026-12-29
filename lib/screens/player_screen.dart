@@ -1747,7 +1747,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         style: TextStyle(color: Colors.white70, fontSize: 14)));
           });
     }
-    if (lyrics.isEmpty) {
+    if (lyrics.isEmpty || !lyrics.isSynced) {
       return Center(
         key: const ValueKey('lyrics_empty'),
         child: Column(
@@ -2039,62 +2039,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
 
-    if (options.englishMeaning &&
-        meanings.statusFor(lyrics) == LyricsMeaningStatus.ready) {
-      return SingleChildScrollView(
-        key: const ValueKey('lyrics_plain'),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final line in lyrics.plainLyrics.split('\n')) ...[
-              Text(
-                  AppPreferences.instance.hinglishLyrics
-                      ? HinglishLyrics.text(line)
-                      : line,
-                  style: TextStyle(color: Colors.white, fontSize: 16)),
-              if (meanings.meaningFor(lyrics, line)
-                  case final String meaning) ...[
-                LyricsMeaningSubtitle(meaning,
-                    backdrop: solsticeLyricBackdrop(playerManager.artworkColors,
-                        embedded: widget.embedded)),
-                const LyricsMeaningAttribution(lyricSurface: true),
-              ],
-            ],
-          ],
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      key: const ValueKey('lyrics_plain'),
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Unsynced lyrics',
-            style: TextStyle(color: Colors.white54, fontSize: 12)),
-        const SizedBox(height: 8),
-        Text(
-          AppPreferences.instance.hinglishLyrics
-              ? HinglishLyrics.text(lyrics.plainLyrics)
-              : lyrics.plainLyrics,
-          textAlign:
-              appearance == LyricsStyle.karaoke ? TextAlign.center : null,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.85),
-            fontSize: (switch (appearance) {
-              LyricsStyle.bitChord ||
-              LyricsStyle.flow ||
-              LyricsStyle.karaoke =>
-                23.0,
-              LyricsStyle.minimal => 15.0,
-              _ => 16.0,
-            }),
-            fontWeight:
-                appearance == LyricsStyle.bitChord ? FontWeight.w700 : null,
-            height: 1.6,
-          ),
-        ),
-      ]),
-    );
+    // A plain transcript must never become a timed lyrics display.
+    return const SizedBox.shrink();
   }
 }
 

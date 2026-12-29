@@ -1392,6 +1392,60 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 45)));
 
+  testWidgets('Full player hides a plain unsynchronized lyric transcript',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 830);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({
+      'lyrics_sources_enabled_v1': ['lrclib'],
+    });
+    await LyricsSourcesConfig.instance.init();
+    await AppPreferences.instance.init();
+    LyricsService.clearCache();
+    final player = PlayerManager();
+    final panel = ValueNotifier(true);
+    addTearDown(panel.dispose);
+    const plain = 'Synthetic unsynchronized line';
+    http.Client lyricClient() => MockClient((req) async {
+      if (req.url.host != 'lrclib.net') return http.Response('', 404);
+      return http.Response(jsonEncode({
+        'trackName': queuedSong.title,
+        'artistName': queuedSong.artist,
+        'duration': 12,
+        'plainLyrics': plain,
+      }), 200, headers: {'content-type': 'application/json'});
+    });
+    try {
+      await tester.runAsync(() => http.runWithClient(() async {
+        await player.stopPlayback().timeout(const Duration(seconds: 8));
+        await player.playSong(queuedSong).timeout(const Duration(seconds: 8));
+        await player.pausePlayback().timeout(const Duration(seconds: 8));
+        await (() async {
+          while (player.isLoadingLyrics) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        })().timeout(const Duration(seconds: 8));
+      }, lyricClient));
+      expect(player.lyrics.isSynced, isFalse);
+      expect(player.lyrics.plainLyrics, contains(plain));
+      await tester.pumpWidget(MaterialApp(home: PlayerScreen(lyricsNotifier: panel)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text(plain), findsNothing);
+      expect(find.text('Unsynced lyrics'), findsNothing);
+      expect(find.text('Lyrics unavailable'), findsOneWidget);
+      expect(find.text('Retry lyrics'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => player.stopPlayback().timeout(const Duration(seconds: 8)));
+      SharedPreferences.setMockInitialValues({});
+      await LyricsSourcesConfig.instance.init();
+      await AppPreferences.instance.init();
+    }
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
   testWidgets(
       'Full player changes lyrics mid-song without reloading audio, lyrics or routing',
       (tester) async {

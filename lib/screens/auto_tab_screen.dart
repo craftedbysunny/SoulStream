@@ -74,7 +74,7 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
   Future<void> _initialize() async {
     try {
       await Future.wait([_listening.ready, DislikedTracks.instance.ready,
-        _auth.ensureLoaded(), _player.listeningReady]);
+        _auth.ensureLoaded()]);
     } catch (_) {
       // The platform may have no writable preference store.
     }
@@ -85,6 +85,13 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     _preferences = _preferenceKey;
     _ready = true;
     _visibility();
+    // Listening memory loads independently of the foreground weather path.
+    // A warm profile may rerank visible picks, but cannot block location.
+    unawaited(_player.listeningReady.then((_) {
+      if (mounted && _ready && _active && _permitted && _player.history.isNotEmpty) {
+        _invalidate(purge: false);
+      }
+    }));
   }
 
   @override
