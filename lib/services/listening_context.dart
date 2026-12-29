@@ -65,7 +65,7 @@ class SoulChatAnswer {
 
 typedef GeminiActivity = ({bool recording, List<GeminiExchange> exchanges});
 
-const soulBackendUrl = 'https://soulstream-auto-moods-api.onrender.com';
+const soulBackendUrl = 'https://soulstream-backend.soulstream-cf-backend.workers.dev';
 
 enum SoulSearchMode {
   song('Song'),

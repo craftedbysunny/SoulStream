@@ -237,7 +237,7 @@ class _LyricsSources {
   Future<LyricsResult> _paxsenix(String provider) async {
     const service = String.fromEnvironment(
       'SOULSTREAM_AUTO_MOODS_URL',
-      defaultValue: 'https://soulstream-auto-moods-api.onrender.com',
+      defaultValue: 'https://soulstream-backend.soulstream-cf-backend.workers.dev',
     );
     final origin = Uri.tryParse(service);
     if (origin == null || origin.scheme != 'https' || origin.host.isEmpty ||

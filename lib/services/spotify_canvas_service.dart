@@ -5,7 +5,7 @@ import '../models/song.dart';
 class SpotifyCanvasService {
   static const _origin = String.fromEnvironment(
     'SOULSTREAM_AUTO_MOODS_URL',
-    defaultValue: 'https://soulstream-auto-moods-api.onrender.com',
+    defaultValue: 'https://soulstream-backend.soulstream-cf-backend.workers.dev',
   );
 
   static Uri? parseResponse(Object? value) {

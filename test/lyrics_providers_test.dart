@@ -166,7 +166,7 @@ void main() {
                 {'videoId':video,'songTitle':'Clouds','artistName':'Cloud artist',
                   'albumName':'Sky','durationSeconds':172,'syncedLyrics':lrc},
               ]});
-            case 'soulstream-auto-moods-api.onrender.com':
+            case 'soulstream-backend.soulstream-cf-backend.workers.dev':
               expect(url.path, '/v1/lyrics/paxsenix');
               expect(req.method, 'POST');
               final payload = jsonDecode(req.body) as Map;
