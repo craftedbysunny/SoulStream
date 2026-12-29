@@ -2,10 +2,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import '../models/song.dart';
 
-/// Original trained engine is private until approved artifact delivery and
-/// actual Android validation. This is a compile-time device-test gate, not a
-/// substitute mixer or a hidden override of the user's settings.
+/// Explicit optional runtime for a production package; the existing preview
+/// flag also remains available for isolated device tests. Neither downloads
+/// model weights nor changes the saved AutoMix preference.
 const originalAutoMixDeviceTest = bool.fromEnvironment(
+  'SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME',
+  defaultValue: false,
+) || bool.fromEnvironment(
   'SOULSTREAM_ORIGINAL_AUTOMIX_DEVICE_TEST',
   defaultValue: false,
 );

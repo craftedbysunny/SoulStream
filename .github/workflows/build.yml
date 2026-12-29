@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Numeric version above 328, e.g. 329'
+        description: 'Numeric version above 329, e.g. 330'
         required: true
-        default: '329'
+        default: '330'
         type: string
       enable_analytics:
         description: 'Include consent-gated Analytics (disable only for an explicitly requested diagnostic build)'
@@ -22,7 +22,7 @@ jobs:
     # Explicit manual candidate from canonical main; never publishes a release.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'craftedbysunny/SoulStream' && github.repository_id == '1358941411'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -59,6 +59,10 @@ jobs:
             test/diagnostics_reporting_test.dart
           )
           timeout 900 flutter test --no-pub "${production[@]}" "${offline_tests[@]}"
+          # Same full deterministic regression suite as the approved preview.
+          mapfile -t cumulative_tests < <(find test -type f -name '*_test.dart' ! -name 'youtube_stream_test.dart' | sort)
+          timeout 1200 flutter test --no-pub --reporter expanded "${production[@]}" "${cumulative_tests[@]}"
+          flutter test --no-pub "${production[@]}" --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME=true test/original_automix_test.dart
           flutter test --no-pub "${production[@]}" test/settings_and_recommendations_regression_test.dart --plain-name 'Settings opens local Diagnostics without a device credential'
           flutter test --no-pub --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true --dart-define=EXPECT_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
           flutter test --no-pub --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_FIRST_FERRY_PREVIEW=true test/first_ferry_preview_gate_test.dart
@@ -87,6 +91,39 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check fastapi httpx shazamio==0.9.0
           python -m unittest -v test_song_recognition
+      - uses: actions/checkout@v4
+        with:
+          repository: craftedbysunny/SoulMix
+          ref: 88d9c48b69fd42e948fd7de55cad3ded94a4e4b9
+          path: .soulmix
+          persist-credentials: false
+      - name: Verify pinned optional SoulMix models and compile ARM64 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .soulmix rev-parse HEAD)" = '88d9c48b69fd42e948fd7de55cad3ded94a4e4b9'
+          W="$RUNNER_TEMP/original-automix"
+          META="$W/assets/original-automix-models"
+          mkdir -p "$META"
+          cp .soulmix/models/{manifest,chunks}.json "$META/"
+          # The verified model weights remain in SoulMix; the APK only carries
+          # the model/chunk manifests. No app startup download is permitted.
+          python .soulmix/tool/original_automix/model_chunks.py join .soulmix/models "$W/verified-models"
+          rm -rf "$W/verified-models"
+          kotlinc .soulmix/android/app/src/originalAutoMixPrivate/kotlin/com/soulstream/app/automix/OptionalModelDownload.kt \
+            .soulmix/test/optional_model_download_check.kt -include-runtime -d "$RUNNER_TEMP/optional-model-download.jar"
+          java -jar "$RUNNER_TEMP/optional-model-download.jar"
+          python -m pip install meson==1.7.0 ninja==1.11.1.4
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -d "$ANDROID_NDK_HOME" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          fi
+          bash .soulmix/tool/original_automix/build_native.sh "$W"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_SOURCE_DIR=$GITHUB_WORKSPACE/.soulmix/android/app/src/originalAutoMixPrivate" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR=$W/assets" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR=$W/native" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA=$(sha256sum "$META/manifest.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES=$(python -c 'import json,sys; print(sum(x["size"] for x in json.load(open(sys.argv[1]))["files"].values()))' "$META/manifest.json")" >> "$GITHUB_ENV"
       - name: Build signed production candidate (no publication)
         env:
           VERSION: ${{ inputs.version }}
@@ -100,12 +137,13 @@ jobs:
           SPOTIFY_CLIENT_ID: ${{ vars.SOULSTREAM_SPOTIFY_CLIENT_ID }}
           SPOTIFLAC_URL: ${{ vars.SOULSTREAM_SPOTIFLAC_URL }}
           HIFI_URL: ${{ vars.SOULSTREAM_HIFI_URL }}
-          AUTO_MOODS_URL: ${{ vars.SOULSTREAM_AUTO_MOODS_URL || 'https://soulstream-auto-moods-api.onrender.com' }}
+          AUTO_MOODS_URL: https://soulstream-backend.soulstream-cf-backend.workers.dev
           SOULSTREAM_OFFICIAL_RELEASE: 'true'
+          SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME: 'true'
           SOULSTREAM_TRACK_LINKS_HOST: craftedbysunny.github.io
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]{3,6}$ ]] && (( VERSION > 328 ))
+          [[ "$VERSION" =~ ^[0-9]{3,6}$ ]] && (( VERSION >= 330 ))
           [[ "${GITHUB_REPOSITORY_OWNER,,}" == craftedbysunny ]]
           [[ "$SOULSTREAM_TRACK_LINKS_HOST" == craftedbysunny.github.io ]]
           for key in SOULSTREAM_ANDROID_KEYSTORE SOULSTREAM_ANDROID_KEYSTORE_PASSWORD SOULSTREAM_ANDROID_KEY_ALIAS SOULSTREAM_ANDROID_KEY_PASSWORD FIREBASE_CONFIG; do
@@ -134,6 +172,9 @@ jobs:
           analytics_mode = os.environ.get('ENABLE_ANALYTICS')
           if analytics_mode not in ('true', 'false'):
               raise SystemExit('Missing or invalid explicit Analytics build mode')
+          d['SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME'] = 'true'
+          d['SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA'] = os.environ.get('SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA', '')
+          d['SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES'] = os.environ.get('SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES', '342364305')
           d['SOULSTREAM_OFFICIAL_ANALYTICS'] = analytics_mode
           if analytics_mode == 'true':
               approved = os.environ.get('APPROVED_ANALYTICS_PROJECT','')
@@ -147,6 +188,8 @@ jobs:
           PY
           unset FIREBASE_CONFIG SOULSTREAM_ANDROID_KEYSTORE APPROVED_ANALYTICS_PROJECT
           echo '89fe9ccfed0df642ea93c0d50e85d6c3b21aa86aa282f8e9bbfb84f55631fd99  assets/translation/google-translate-attribution.png' | sha256sum -c -
+          [[ "$SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES" == 342364305 ]]
           flutter build apk --release --build-name="1.0.$VERSION" --build-number="$VERSION" --dart-define-from-file="$DEFINES_FILE"
           apk=build/app/outputs/flutter-apk/app-release.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
@@ -156,6 +199,7 @@ jobs:
           [[ "$actual" == "$expected" ]]
           "$(dirname "$signer")/aapt" dump badging "$apk" > verified/Package.txt
           grep -F "package: name='com.soulstream.app' versionCode='$VERSION' versionName='1.0.$VERSION'" verified/Package.txt
+          grep -Fx "application-label:'SoulStream'" verified/Package.txt
           python .github/scripts/verify_official_analytics_apk.py "$apk" "$DEFINES_FILE" "$(dirname "$signer")/aapt2" > verified/AnalyticsMode.txt
           # Exact compressed universal APK: all three previously supported ABIs
           # retain their native libraries. Record digests for comparison with
@@ -166,6 +210,23 @@ jobs:
               entries = [i for i in z.infolist() if i.filename.startswith('lib/') and i.filename.endswith('.so')]
               abis = {i.filename.split('/')[1] for i in entries}
               assert abis == {'armeabi-v7a','arm64-v8a','x86_64'}, abis
+              prefix='assets/original-automix-models/'
+              from pathlib import Path
+              root=Path('.soulmix/models')
+              model_manifest=json.loads((root/'manifest.json').read_text())
+              for name in ('manifest.json','chunks.json'):
+                  assert z.read(prefix+name)==(root/name).read_bytes()
+              for name in model_manifest['files']:
+                  assert prefix+name not in z.namelist(), 'Optional model was bundled: '+name
+                  print('Optional model absent from APK:',name)
+              required={'libautomix_native.so','libautomix_decode.so','libonnxruntime.so','libonnxruntime4j_jni.so'}
+              for abi in abis:
+                  names={i.filename.rsplit('/',1)[-1] for i in entries if i.filename.split('/')[1] == abi}
+                  if abi=='arm64-v8a':
+                      assert required <= names, (abi,names)
+                  else:
+                      assert not (required & names), (abi,names)
+              print('Original AutoMix native runtime present only for ARM64')
               assert all(i.compress_type == zipfile.ZIP_DEFLATED for i in entries), 'Uncompressed native library'
               for abi in abis:
                   names={i.filename.rsplit('/',1)[-1] for i in entries if i.filename.split('/')[1] == abi}
@@ -184,7 +245,7 @@ jobs:
           git rev-parse HEAD > verified/SourceCommit.txt
           git hash-object assets/readme/posters/soulstream-pearl-white.png | grep -Fx 7695512e802bab7f4fadde2c80d64b8b84f4ac0a
           git hash-object assets/update/soulstream-pearl-white.webp > verified/PosterBlob.txt
-      - name: Verify in-place upgrade from stable v1.0.328
+      - name: Verify in-place upgrade from stable v1.0.329
         env:
           VERSION: ${{ inputs.version }}
           SOULSTREAM_TRACK_LINKS_HOST: craftedbysunny.github.io
@@ -193,8 +254,8 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/official-avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/stable.apk" "https://github.com/craftedbysunny/SoulStream/releases/download/v1.0.328/app-release.apk"
-          echo 'f1dca01f0bd78ba243c36e05428e8709809b4c4b77358e8c7fa17dbb63028012  '"$RUNNER_TEMP/stable.apk" | sha256sum -c -
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/stable.apk" "https://github.com/craftedbysunny/SoulStream/releases/download/v1.0.329/app-release.apk"
+          echo '14478cd1d99e60bc619dd92d7d3b0c6931d55f2716f4151cf53cd2989d69efb3  '"$RUNNER_TEMP/stable.apk" | sha256sum -c -
           image='system-images;android-33;google_apis;x86_64'
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/swift "$ANDROID_HOME/ndk"
           timeout 300 sdkmanager --install emulator "$image" >/dev/null

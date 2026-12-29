@@ -87,17 +87,20 @@ if (isAnalyticsPreview && !isPreview) {
     throw new GradleException("Analytics requires the isolated Preview build")
 }
 
-// Original AutoMix development binaries/models are private. Ordinary and
-// public CI builds compile only the unavailable-channel shim and never fetch or
-// package its inference runtime. An explicitly opted-in private preview can
-// use the exact locally prepared native libraries.
-def originalAutoMixPrivateRuntime = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_PRIVATE_RUNTIME") == "true"
+// Preview and explicitly enabled production builds use the pinned SoulMix
+// ARM64 runtime. Both contain only integrity metadata, never model weights.
+def originalAutoMixOptionalRuntime = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME") == "true"
+def originalAutoMixPrivateRuntime = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_PRIVATE_RUNTIME") == "true" || originalAutoMixOptionalRuntime
 def originalAutoMixNativeDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR")
 def originalAutoMixAssetDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR")
 def originalAutoMixSourceDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_SOURCE_DIR")
 if (originalAutoMixPrivateRuntime) {
-    if (!isPreview || !isPrivateTestBuild || isOfficialRelease || isAnalyticsPreview || isSoulmateTest) {
-        throw new GradleException("Original AutoMix runtime requires isolated private preview")
+    def allowedPreview = isPreview && isPrivateTestBuild && !isOfficialRelease && !isAnalyticsPreview && !isSoulmateTest && !originalAutoMixOptionalRuntime
+    def allowedOfficial = isOfficialRelease && originalAutoMixOptionalRuntime &&
+        decodedDartDefines.contains("SOULSTREAM_ORIGINAL_AUTOMIX_OPTIONAL_RUNTIME=true") &&
+        !isPreview && !isPrivateTestBuild
+    if (!allowedPreview && !allowedOfficial) {
+        throw new GradleException("Original AutoMix runtime requires an authorized preview or optional production build")
     }
     if (!originalAutoMixNativeDir ||
         !file("${originalAutoMixNativeDir}/arm64-v8a/libautomix_native.so").exists() ||
@@ -177,6 +180,15 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // The original engine is only available on ARM64. Preserve all
+            // existing app ABIs while avoiding unused ONNX native libraries.
+            if (originalAutoMixPrivateRuntime) {
+                ["armeabi-v7a", "x86", "x86_64"].each { abi ->
+                    excludes += ["**/${abi}/libonnxruntime.so",
+                                 "**/${abi}/libonnxruntime4j_jni.so",
+                                 "**/${abi}/libonnxruntime_providers_shared.so"]
+                }
+            }
         }
     }
 
@@ -234,7 +246,7 @@ flutter {
 }
 
 dependencies {
-    // Only an explicitly authorized private preview uses the pinned ORT dependency.
+    // Explicitly authorized preview or optional official build uses pinned ORT.
     if (originalAutoMixPrivateRuntime) {
         implementation "com.microsoft.onnxruntime:onnxruntime-android:1.27.0"
     }
