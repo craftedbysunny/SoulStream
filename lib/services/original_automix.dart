@@ -10,6 +10,54 @@ const originalAutoMixDeviceTest = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// Snapshot of the optional, on-device model installation. Reading status is
+/// local-only. Only an explicit download button invokes downloadModels.
+class OriginalAutoMixModelStatus {
+  const OriginalAutoMixModelStatus({
+    this.supported = false, this.present = false, this.downloading = false,
+    this.downloadedBytes = 0, this.totalBytes = 342364305, this.error,
+  });
+  final bool supported, present, downloading;
+  final int downloadedBytes, totalBytes;
+  final String? error;
+
+  double get progress => totalBytes <= 0
+      ? 0.0 : (downloadedBytes / totalBytes).clamp(0.0, 1.0).toDouble();
+  factory OriginalAutoMixModelStatus.fromMap(Map? raw) {
+    int count(String key, int fallback) {
+      final value = raw?[key];
+      return value is int && value >= 0 ? value : fallback;
+    }
+    return OriginalAutoMixModelStatus(
+      supported: raw?['supported'] == true,
+      present: raw?['present'] == true,
+      downloading: raw?['downloading'] == true,
+      downloadedBytes: count('downloadedBytes', 0),
+      totalBytes: count('totalBytes', 342364305),
+      error: raw?['error'] is String ? raw!['error'] as String : null,
+    );
+  }
+}
+
+class OriginalAutoMixModelControl {
+  const OriginalAutoMixModelControl();
+  static const _channel = MethodChannel('com.soulstream.app/original_automix');
+
+  Future<OriginalAutoMixModelStatus> status() async {
+    try {
+      return OriginalAutoMixModelStatus.fromMap(
+        await _channel.invokeMapMethod<String, dynamic>('status'));
+    } on MissingPluginException {
+      return const OriginalAutoMixModelStatus();
+    } on PlatformException {
+      return const OriginalAutoMixModelStatus();
+    }
+  }
+  Future<void> download() => _channel.invokeMethod<void>('downloadModels');
+  Future<void> cancelDownload() => _channel.invokeMethod<void>('cancelDownload');
+  Future<void> remove() => _channel.invokeMethod<void>('removeModels');
+}
+
 class OriginalAutoMixPlan {
   OriginalAutoMixPlan(this.token, this.path, this.start, this.length,
       this.incomingStart, this.incomingEnd, this.releaseEnd,
@@ -89,6 +137,9 @@ class OriginalAutoMixCoordinator {
   OriginalAutoMixPlan? _ready;
   bool _modelVerified = false;
   bool get modelVerified => _modelVerified;
+  void updateInstalledStatus(bool present) {
+    _modelVerified = present;
+  }
   OriginalAutoMixPlan? get ready => _ready;
 
   // The upstream engine requires source PCM. This preparer never downloads
@@ -103,11 +154,12 @@ class OriginalAutoMixCoordinator {
     _pending = true;
     try {
       final status = await _channel.invokeMapMethod<String, dynamic>('status');
-      if (token != _generation || status?['present'] != true) return;
+      if (token != _generation) return;
+      _modelVerified = status?['present'] == true;
+      if (!_modelVerified) return;
       final map = await _channel.invokeMapMethod<String, dynamic>('prepare',
           {'outgoing': a.audioUrl, 'incoming': b.audioUrl, 'performance': performance});
       if (map == null) return;
-      if (token == _generation) _modelVerified = true;
       final result = OriginalAutoMixPlan.parse(map, a, b);
       if (token != _generation) {
         if (result != null) await discard(result);

@@ -18,6 +18,7 @@ import '../services/download_service.dart';
 import '../services/lyrics_appearance.dart';
 import '../services/playback_cache.dart';
 import '../services/playback_engine_config.dart';
+import '../services/original_automix.dart';
 import '../services/player_manager.dart';
 import '../services/settings_registry.dart';
 import '../services/weather_atmosphere.dart';
@@ -985,6 +986,160 @@ class _ContentPreferencesPage extends StatelessWidget {
   }
 }
 
+/// Optional download is separate from the AutoMix switch. Opening settings or
+/// enabling the preference never starts a download automatically.
+class _OptionalAutoMixModelTile extends StatefulWidget {
+  const _OptionalAutoMixModelTile();
+
+  @override
+  State<_OptionalAutoMixModelTile> createState() => _OptionalAutoMixModelTileState();
+}
+
+class _OptionalAutoMixModelTileState extends State<_OptionalAutoMixModelTile> {
+  static const _models = OriginalAutoMixModelControl();
+  OriginalAutoMixModelStatus? _status;
+  Timer? _poll;
+  bool _refreshing = false;
+  bool _actionInFlight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      final status = await _models.status();
+      if (!mounted) return;
+      final previous = _status;
+      setState(() => _status = status);
+      if (previous == null || previous.present != status.present) {
+        PlayerManager().updateOriginalAutoMixModelStatus(status.present);
+      }
+      if (status.downloading) {
+        _poll ??= Timer.periodic(const Duration(milliseconds: 750),
+            (_) => unawaited(_refresh()));
+      } else {
+        _poll?.cancel();
+        _poll = null;
+      }
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  String _mb(int bytes) => '${(bytes / 1000000).toStringAsFixed(0)} MB';
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_actionInFlight) return;
+    setState(() => _actionInFlight = true);
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('AutoMix model action failed. Please retry.')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _actionInFlight = false);
+        await _refresh();
+      }
+    }
+  }
+
+  Future<void> _download() async {
+    final status = _status;
+    if (status == null || !status.supported || status.present || status.downloading) return;
+    final agree = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Download AutoMix models?'),
+        content: Text(
+          'Downloads ${_mb(status.totalBytes)} of original models from SoulMix. '
+          'Wi-Fi is recommended. This is optional; normal playback works without them.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Download')),
+        ],
+      ),
+    );
+    if (agree == true && mounted) {
+      await _run(_models.download);
+      // The native worker starts asynchronously; a short poll also covers
+      // navigating back here while the download is still active.
+      if (mounted && _status?.downloading == true) {
+        _poll ??= Timer.periodic(const Duration(milliseconds: 750),
+            (_) => unawaited(_refresh()));
+      }
+    }
+  }
+
+  Future<void> _remove() async {
+    final agree = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Remove AutoMix models?'),
+        content: const Text('AutoMix will be turned off. Download again whenever you need it.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (agree == true && mounted) {
+      await _run(() async {
+        await AppPreferences.instance.setAutomixEnabled(false);
+        await _models.remove();
+        PlayerManager().updateOriginalAutoMixModelStatus(false);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    final valid = status?.supported == true;
+    final installing = status?.downloading == true;
+    final ready = status?.present == true;
+    final label = status == null ? 'Checking model status…'
+        : !valid ? 'Unavailable on this device'
+        : installing ? '${(status.progress * 100).floor()}% · ${_mb(status.downloadedBytes)} / ${_mb(status.totalBytes)}'
+        : ready ? 'Downloaded · integrity verified'
+        : status.error ?? 'Not downloaded · optional ${_mb(status.totalBytes)}';
+    return ListTile(
+      leading: const Icon(Icons.model_training_rounded, color: Colors.white),
+      title: const Text('Automix model',
+          style: TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(color: Colors.white54)),
+          if (installing && status != null)
+            Padding(padding: const EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(value: status.progress)),
+        ],
+      ),
+      trailing: !valid ? null : installing
+          ? TextButton(onPressed: _actionInFlight ? null : () => _run(_models.cancelDownload),
+              child: const Text('Cancel'))
+          : ready ? TextButton(onPressed: _actionInFlight ? null : _remove,
+              child: const Text('Remove'))
+          : TextButton(onPressed: _actionInFlight ? null : _download,
+              child: const Text('Download')),
+    );
+  }
+}
+
 class _PlaybackSettingsPage extends StatefulWidget {
   final String? highlightId;
 
@@ -1320,16 +1475,16 @@ class _PlaybackSettingsPageState extends State<_PlaybackSettingsPage> {
               },
             ),
           ),
-          ListTile(
-            leading:
-                const Icon(Icons.model_training_rounded, color: Colors.white),
-            title: const Text('Automix model',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              'Unavailable · ${player.automixModelInfo.blockerReason}',
-              style: const TextStyle(color: Colors.white54),
+          if (originalAutoMixDeviceTest)
+            const _OptionalAutoMixModelTile()
+          else
+            ListTile(
+              leading: const Icon(Icons.model_training_rounded, color: Colors.white),
+              title: const Text('Automix model',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(player.automixModelInfo.blockerReason,
+                  style: const TextStyle(color: Colors.white54)),
             ),
-          ),
           _HighlightableSetting(
             settingId: 'playback_automix_performance',
             highlightId: highlightId,

@@ -11,8 +11,9 @@ class OriginalAutoMixChannel(context: Context, messenger: BinaryMessenger) {
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "status" -> result.success(mapOf("present" to false, "deviceValidated" to false))
-                "cancel", "discard" -> result.success(null)
+                "status" -> result.success(mapOf("present" to false, "supported" to false, "downloading" to false, "deviceValidated" to false))
+                "cancel", "discard", "cancelDownload", "removeModels" -> result.success(null)
+                "downloadModels" -> result.error("RUNTIME_UNAVAILABLE", "Original AutoMix runtime not installed", null)
                 "prepare" -> result.error("RUNTIME_UNAVAILABLE", "Private original AutoMix runtime not installed", null)
                 else -> result.notImplemented()
             }

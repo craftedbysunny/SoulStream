@@ -203,10 +203,22 @@ class PlayerManager extends ChangeNotifier {
           version: 'vertex-b2d4df9-fp32',
           sha256Checksum: String.fromEnvironment('SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA',
               defaultValue: '67ff8751f309c7dbc5914b7c882ac050a6829da43eecb59c0d0feab12f3c38de'),
-          sizeBytes: int.fromEnvironment('SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES', defaultValue: 342362327),
-          blockerReason: 'Original models require private installation and Android device validation',
+          sizeBytes: int.fromEnvironment('SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES', defaultValue: 342364305),
+          blockerReason: 'Optional model download required before original AutoMix can run',
         )
       : AutomixModelInfo.defaultPinned;
+
+  void updateOriginalAutoMixModelStatus(bool present) {
+    if (_originalAutoMix.modelVerified == present) return;
+    _originalAutoMix.updateInstalledStatus(present);
+    if (!present) {
+      _invalidateOriginalAutoMix();
+      unawaited(_leaveOriginalAutoMixIfNeeded());
+    } else {
+      _originalAutoMixAttempt = -1;
+    }
+    unawaited(syncPlaybackEngine());
+  }
 
   bool get _originalAutoMixAllowed {
     final prefs = AppPreferences.instance;

@@ -65,24 +65,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: craftedbysunny/SoulMix
-          ref: 800d8ee01fee13fd468a2369839d45614f364c0f
+          ref: 9752fe780be7f4cf0a52ffc79873d4053bc70719
           path: .soulmix
           persist-credentials: false
-      - name: Reconstruct and verify the exact original SoulMix models
+      - name: Verify optional download path and exact original SoulMix models
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .soulmix rev-parse HEAD)" = '800d8ee01fee13fd468a2369839d45614f364c0f'
+          test "$(git -C .soulmix rev-parse HEAD)" = '9752fe780be7f4cf0a52ffc79873d4053bc70719'
           W="$RUNNER_TEMP/original-automix"
-          OUT="$W/assets/original-automix-models"
-          mkdir -p "$W" "$OUT"
-          python .soulmix/tool/original_automix/model_chunks.py join .soulmix/models "$OUT"
-          cat "$OUT/manifest.json"
+          META="$W/assets/original-automix-models"
+          RAW="$W/download-transfer"
+          mkdir -p "$META" "$RAW"
+          cp .soulmix/models/{manifest,chunks}.json "$META/"
+          cp "$META/"*.json "$RAW/"
+          BASE="https://raw.githubusercontent.com/craftedbysunny/SoulMix/58e5aaec3419a622fa08ad41187c141aa0190ef6/models"
+          # Validate the same six pinned HTTPS requests the app will make only
+          # after an explicit user action. Do not package these files in APK.
+          for name in cue-detr-fp32.onnx.part1 cue-detr-fp32.onnx.part2 htdemucs-tensor-fp32.onnx.part1 htdemucs-tensor-fp32.onnx.part2 cue-preprocess-tables.bin rhythm-mel-44100.bin; do
+            curl --fail --retry 2 --connect-timeout 15 --max-time 180 --silent --show-error \
+              -H 'Accept-Encoding: identity' "$BASE/$name" -o "$RAW/$name"
+          done
+          python .soulmix/tool/original_automix/model_chunks.py join "$RAW" "$W/verified-models"
+          cat "$META/manifest.json"
+          kotlinc .soulmix/android/app/src/originalAutoMixPrivate/kotlin/com/soulstream/app/automix/OptionalModelDownload.kt \
+            .soulmix/test/optional_model_download_check.kt -include-runtime -d "$RUNNER_TEMP/optional-model-download.jar"
+          java -jar "$RUNNER_TEMP/optional-model-download.jar"
+          rm -rf "$RAW" "$W/verified-models"
           echo "SOULSTREAM_ORIGINAL_AUTOMIX_SOURCE_DIR=$GITHUB_WORKSPACE/.soulmix/android/app/src/originalAutoMixPrivate" >> "$GITHUB_ENV"
           echo "SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR=$W/assets" >> "$GITHUB_ENV"
           echo "SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR=$W/native" >> "$GITHUB_ENV"
-          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA=$(sha256sum "$OUT/manifest.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
-          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES=$(python -c 'import json,sys; print(sum(x["size"] for x in json.load(open(sys.argv[1]))["files"].values()))' "$OUT/manifest.json")" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA=$(sha256sum "$META/manifest.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES=$(python -c 'import json,sys; print(sum(x["size"] for x in json.load(open(sys.argv[1]))["files"].values()))' "$META/manifest.json")" >> "$GITHUB_ENV"
       - name: Build and verify original Android ARM64 native modules
         shell: bash
         run: |
@@ -95,7 +109,7 @@ jobs:
           bash .soulmix/tool/original_automix/build_native.sh "$RUNNER_TEMP/original-automix"
       - name: Resolve dependencies
         run: flutter pub get
-      - name: Build full original AutoMix with isolated preview signing
+      - name: Build optional AutoMix with isolated preview signing
         shell: bash
         run: |
           set -euo pipefail
@@ -115,24 +129,24 @@ jobs:
             -storepass:env SOULSTREAM_ANDROID_KEYSTORE_PASSWORD -keypass:env SOULSTREAM_ANDROID_KEY_PASSWORD \
             -alias "$SOULSTREAM_ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 365 \
             -dname 'CN=SoulStream Review Preview, OU=QA, O=SoulStream, C=IN'
-          NUMBER=$((329500 + GITHUB_RUN_NUMBER))
+          NUMBER=$((330500 + GITHUB_RUN_NUMBER))
           flutter build apk --release --no-pub --target-platform android-arm64 \
-            --build-name="1.0.329-preview.${GITHUB_RUN_NUMBER}" --build-number="$NUMBER" \
+            --build-name="1.0.330-preview.${GITHUB_RUN_NUMBER}" --build-number="$NUMBER" \
             --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true \
             --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io \
             --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true \
             --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_DEVICE_TEST=true \
             --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA="$SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA" \
             --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES="$SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES"
-      - name: Verify every bundled model, native runtime, separate package and signature
+      - name: Verify no bundled models, native runtime, separate package and signature
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p preview-output
-          APK=preview-output/SoulStream-v329-Original-AutoMix-Preview.apk
+          APK=preview-output/SoulStream-v330-Optional-AutoMix-Preview.apk
           cp build/app/outputs/flutter-apk/app-release.apk "$APK"
           TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          EXPECTED="com.soulstream.app.preview.b$((329500 + GITHUB_RUN_NUMBER))a${GITHUB_RUN_ATTEMPT}"
+          EXPECTED="com.soulstream.app.preview.b$((330500 + GITHUB_RUN_NUMBER))a${GITHUB_RUN_ATTEMPT}"
           "$TOOLS/aapt2" dump badging "$APK" > preview-output/badging.txt
           ACTUAL="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" preview-output/badging.txt)"
           test "$ACTUAL" = "$EXPECTED"
@@ -143,26 +157,23 @@ jobs:
           apk,root=sys.argv[1],pathlib.Path(sys.argv[2]); prefix='assets/original-automix-models/'
           manifest=json.loads((root/'manifest.json').read_text())
           with zipfile.ZipFile(apk) as z:
-              assert z.read(prefix+'manifest.json')==(root/'manifest.json').read_bytes()
-              for name,info in manifest['files'].items():
-                  assert z.getinfo(prefix+name).file_size==info['size']
-                  h=hashlib.sha256()
-                  with z.open(prefix+name) as f:
-                      for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
-                  assert h.hexdigest()==info['sha256'],name
-                  print('APK verified original model asset', name, info['size'],info['sha256'])
+              for meta in ('manifest.json','chunks.json'):
+                  assert z.read(prefix+meta)==(root/meta).read_bytes()
+              for name in manifest['files']:
+                  assert prefix+name not in z.namelist(), 'Optional model unexpectedly bundled: '+name
+                  print('APK verified optional; model not bundled', name)
               for lib in ('libautomix_native.so','libautomix_decode.so','libonnxruntime.so','libonnxruntime4j_jni.so'):
                   p='lib/arm64-v8a/'+lib
                   assert z.getinfo(p).file_size>0,p
                   print('APK verified native ARM64 library',p)
           PYVERIFY
           cp "$SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR/original-automix-models/manifest.json" preview-output/model-manifest.json
-          (cd preview-output; sha256sum SoulStream-v329-Original-AutoMix-Preview.apk > SHA256SUMS)
+          (cd preview-output; sha256sum SoulStream-v330-Optional-AutoMix-Preview.apk > SHA256SUMS)
           cat preview-output/SHA256SUMS
-      - name: Upload verified full AutoMix test APK
+      - name: Upload verified optional AutoMix test APK
         uses: actions/upload-artifact@v4
         with:
-          name: soulstream-v329-original-automix-preview
+          name: soulstream-v330-optional-automix-preview
           path: preview-output/
           if-no-files-found: error
           compression-level: 0

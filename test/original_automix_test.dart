@@ -23,6 +23,37 @@ void main() {
     'sourceMap': [0.0, 10.0, 30.0, 80.0],
     'targetMap': [0.0, 8.0, 24.0, 74.0],
   };
+  test('optional model status never downloads; explicit actions only', () async {
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'status') {
+        return {'supported': true, 'present': false, 'downloading': false,
+          'downloadedBytes': 0, 'totalBytes': 342364305};
+      }
+      return null;
+    });
+    const models = OriginalAutoMixModelControl();
+    final status = await models.status();
+    expect(status.supported, isTrue);
+    expect(status.present, isFalse);
+    expect(status.progress, 0.0);
+    expect(calls, ['status']);
+    await models.download();
+    await models.cancelDownload();
+    await models.remove();
+    expect(calls, ['status', 'downloadModels', 'cancelDownload', 'removeModels']);
+  });
+  test('optional status clamps progress and marks installed separately', () {
+    final status = OriginalAutoMixModelStatus.fromMap({
+      'supported': true, 'present': false, 'downloading': true,
+      'downloadedBytes': 50, 'totalBytes': 100,
+    });
+    expect(status.progress, .5);
+    expect(status.present, isFalse);
+    expect(OriginalAutoMixModelStatus.fromMap({'downloadedBytes': 200, 'totalBytes': 100}).progress, 1);
+  });
+
   test('original source map preserved at transition and native-speed suffix', () {
     final plan = OriginalAutoMixPlan.parse(raw, outgoing, incoming)!;
     expect(plan.start, const Duration(seconds: 44));

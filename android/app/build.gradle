@@ -108,11 +108,15 @@ if (originalAutoMixPrivateRuntime) {
         throw new GradleException("Pinned SoulMix source checkout required")
     }
     if (!originalAutoMixAssetDir || !file("${originalAutoMixAssetDir}/original-automix-models/manifest.json").exists()) {
-        throw new GradleException("Private verified AutoMix model bundle is required")
+        throw new GradleException("Pinned SoulMix model metadata is required")
     }
+    if (!file("${originalAutoMixAssetDir}/original-automix-models/chunks.json").exists()) {
+        throw new GradleException("Pinned SoulMix chunk metadata required")
+    }
+    // Only the tiny integrity metadata is bundled, never the trained weights.
     ["cue-detr-fp32.onnx", "htdemucs-tensor-fp32.onnx", "cue-preprocess-tables.bin", "rhythm-mel-44100.bin"].each { name ->
-        if (!file("${originalAutoMixAssetDir}/original-automix-models/${name}").exists()) {
-            throw new GradleException("Missing private model artifact: ${name}")
+        if (file("${originalAutoMixAssetDir}/original-automix-models/${name}").exists()) {
+            throw new GradleException("AutoMix weights must be optional downloads: ${name}")
         }
     }
 }

@@ -21,6 +21,9 @@ fun main() {
     }
     check((invoke("status").value as Map<*, *>)["present"] == false)
     check(invoke("prepare").code == "RUNTIME_UNAVAILABLE")
+    check(invoke("downloadModels").code == "RUNTIME_UNAVAILABLE")
+    check(invoke("cancelDownload").code == null)
+    check(invoke("removeModels").code == null)
     check(invoke("cancel").code == null)
     check(invoke("discard").code == null)
     check(invoke("unexpected").unsupported)
