@@ -2034,7 +2034,8 @@ void main() {
       await LyricsSourcesConfig.instance.init();
       await AppPreferences.instance.init();
       LyricsService.clearCache();
-      await LyricsDisplayOptions.instance.setEnglishMeaning(false);
+      await tester.runAsync(() => LyricsDisplayOptions.instance
+          .setEnglishMeaning(false).timeout(const Duration(seconds: 8)));
       final player = PlayerManager();
       final panel = ValueNotifier(false);
       addTearDown(panel.dispose);
@@ -2169,6 +2170,7 @@ void main() {
       bool tabTicker(int i) => tester.widget<TickerMode>(find.descendant(
         of: find.byKey(ValueKey('tab_layer_$i'), skipOffstage: false),
         matching: find.byType(TickerMode, skipOffstage: false),
+        skipOffstage: false,
       ).first).enabled;
       const tabIndex = {'Home': 0, 'Explore': 1, 'Soul': 2, 'Library': 3, 'Account': 4};
       expect([for (var i = 0; i < 5; i++) tabTicker(i)], [true, false, false, false, false]);
