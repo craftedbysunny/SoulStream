@@ -28,7 +28,6 @@ class _SpotifyCanvasCoverState extends State<SpotifyCanvasCover>
     with WidgetsBindingObserver {
   VideoPlayerController? _video;
   http.Client? _client;
-  Timer? _retryTimer;
   bool _ready = false;
   bool _active = false;
   bool _foreground = true;
@@ -70,8 +69,6 @@ class _SpotifyCanvasCoverState extends State<SpotifyCanvasCover>
 
   void _reset() {
     _revision++;
-    _retryTimer?.cancel();
-    _retryTimer = null;
     _client?.close();
     _client = null;
     final previous = _video;
@@ -95,46 +92,49 @@ class _SpotifyCanvasCoverState extends State<SpotifyCanvasCover>
     unawaited(_load(++_revision));
   }
 
-  Future<void> _load(int revision, {bool retried = false}) async {
+  Future<void> _load(int revision) async {
     final client = http.Client();
     _client = client;
-    final result = await SpotifyCanvasService.lookupDetailed(
+    final clip = await SpotifyCanvasService.lookupClip(
       client, widget.song, widget.duration,
+      isActive: () => mounted && _active && revision == _revision,
     );
     if (!mounted || revision != _revision) return;
     client.close();
     _client = null;
-    final uri = result.uri;
-    if (uri == null) {
-      final retryAfter = result.retryAfter;
-      if (!retried && retryAfter != null) {
-        _retryTimer = Timer(retryAfter, () {
-          if (mounted && _active && revision == _revision) {
-            unawaited(_load(revision, retried: true));
-          }
-        });
-      }
-      return;
+    if (clip == null) return;
+    for (final uri in [clip.uri, if (clip.alternate != null) clip.alternate!]) {
+      if (!mounted || revision != _revision) return;
+      if (await _openVideo(uri, revision)) return;
     }
+  }
+
+  Future<bool> _openVideo(Uri uri, int revision) async {
     final video = VideoPlayerController.networkUrl(
       uri,
+      formatHint: uri.path.toLowerCase().endsWith('.m3u8') ? VideoFormat.hls : null,
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
     _video = video;
     try {
       await video.initialize();
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != _revision) return false;
       await video.setVolume(0);
       await video.setLooping(true);
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != _revision) return false;
       await video.play();
-      if (mounted && revision == _revision) setState(() => _ready = true);
+      if (mounted && revision == _revision) {
+        setState(() => _ready = true);
+        return true;
+      }
+      return false;
     } catch (_) {
       debugPrint('Spotify Canvas: video initialization or playback failed');
       if (mounted && revision == _revision) {
         setState(() { _video = null; _ready = false; });
         await video.dispose();
       }
+      return false;
     }
   }
 
