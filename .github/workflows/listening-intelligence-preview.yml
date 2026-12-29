@@ -65,14 +65,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: craftedbysunny/SoulMix
-          ref: 60174838bb1ac3f73c5b331960d9dce126989738
+          ref: 800d8ee01fee13fd468a2369839d45614f364c0f
           path: .soulmix
           persist-credentials: false
       - name: Reconstruct and verify the exact original SoulMix models
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .soulmix rev-parse HEAD)" = '60174838bb1ac3f73c5b331960d9dce126989738'
+          test "$(git -C .soulmix rev-parse HEAD)" = '800d8ee01fee13fd468a2369839d45614f364c0f'
           W="$RUNNER_TEMP/original-automix"
           OUT="$W/assets/original-automix-models"
           mkdir -p "$W" "$OUT"
