@@ -343,8 +343,10 @@ class _FirstFerryHostState extends State<FirstFerryHost>
 }
 
 class FerryHeroBackdrop extends StatefulWidget {
-  const FerryHeroBackdrop({super.key, required this.homeHeader});
+  const FerryHeroBackdrop({super.key, required this.homeHeader,
+    this.skyExtension = false});
   final bool homeHeader;
+  final bool skyExtension;
   @override
   State<FerryHeroBackdrop> createState() => _FerryHeroBackdropState();
 }
@@ -405,6 +407,17 @@ class _FerryHeroBackdropState extends State<FerryHeroBackdrop> {
     if (c == null) return const SizedBox.expand();
     return LayoutBuilder(
       builder: (context, box) {
+        if (widget.skyExtension) {
+          return IgnorePointer(child: ExcludeSemantics(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('first_ferry_refresh_sky'),
+                painter: _FerrySkyExtensionPainter(c, _shader),
+                size: Size.infinite,
+              ),
+            ),
+          ));
+        }
         final h = widget.homeHeader
             ? math.min(box.maxHeight, box.maxWidth * 425 / 680)
             : box.maxHeight;
@@ -414,7 +427,7 @@ class _FerryHeroBackdropState extends State<FerryHeroBackdrop> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ColoredBox(color: c.palette.top),
+                  ColoredBox(color: c.surface.value.edge),
                   Positioned(
                     top: 0,
                     left: 0,
@@ -463,12 +476,56 @@ class FerryShaderPainter extends CustomPainter {
       old.shader != shader || old.controller != controller;
 }
 
+/// Extend the actual First Ferry sky with its current shader uniforms.
+class _FerrySkyExtensionPainter extends CustomPainter {
+  _FerrySkyExtensionPainter(this.c, this.shader) : super(repaint: c);
+  final FerryController c;
+  final ui.FragmentShader? shader;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final top = c.surface.value.edge;
+    canvas.drawRect(Offset.zero & size, Paint()..color = top);
+    final live = shader;
+    if (live == null) return;
+    final sceneHeight = size.width * 425 / 680;
+    final depth = math.min(size.height, sceneHeight * .40);
+    if (depth <= 0) return;
+    // Use full-size scene coordinates but only paint the visible sky strip;
+    // no second mini landscape, stretched image, or blurred filter.
+    live.setFloat(0, size.width);
+    live.setFloat(1, sceneHeight);
+    for (var i = 0; i < c.frame.length; i++) {
+      live.setFloat(i + 2, c.frame[i]);
+    }
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, size.height - depth, size.width, depth));
+    canvas.translate(0, size.height);
+    canvas.scale(1, -1);
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, sceneHeight), Paint()..shader = live);
+    canvas.restore();
+    if (size.height > depth) {
+      final start = size.height - depth;
+      final end = math.min(size.height, start + 20);
+      canvas.drawRect(Rect.fromLTRB(0, start, size.width, end), Paint()
+        ..shader = ui.Gradient.linear(Offset(0, start), Offset(0, end),
+          [top, top.withValues(alpha: 0)]));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FerrySkyExtensionPainter old) =>
+      old.c != c || old.shader != shader;
+}
+
 class _FerryHeaderGradient extends CustomPainter {
   _FerryHeaderGradient(this.c) : super(repaint: c);
   final FerryController c;
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height, unit = w / 680, p = c.palette;
+    final w = size.width, h = size.height, unit = w / 680;
+    final edge = c.surface.value.edge;
     final start = math.min(h, 304 * unit), end = math.min(h, 440 * unit);
     if (end > start) {
       canvas.drawRect(
@@ -478,10 +535,10 @@ class _FerryHeaderGradient extends CustomPainter {
             Offset(0, start),
             Offset(0, end),
             [
-              p.top.withValues(alpha: 0),
-              p.top.withValues(alpha: .734),
-              p.top,
-              p.top,
+              edge.withValues(alpha: 0),
+              edge.withValues(alpha: .734),
+              edge,
+              edge,
             ],
             [0, .507, .85, 1],
           ),
@@ -507,8 +564,8 @@ class _FerryHeaderGradient extends CustomPainter {
         Rect.fromLTRB(0, a, w, h),
         Paint()
           ..shader = ui.Gradient.linear(Offset(0, a), Offset(0, b), [
-            p.top.withValues(alpha: 0),
-            p.top,
+            edge.withValues(alpha: 0),
+            edge,
           ]),
       );
   }

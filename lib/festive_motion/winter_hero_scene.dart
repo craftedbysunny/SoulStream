@@ -164,7 +164,8 @@ class _WinterSkyEdge extends CustomPainter {
   void paint(Canvas c, Size size) {
     if (size.isEmpty) return;
     final s = engine.state;
-    final t = engine.visualTime, travel = engine.travel;
+    final t = s.still ? 7.375 : engine.visualTime;
+    final travel = s.still ? 0.0 : engine.travel;
     final view = .004 * math.sin(.46 * t) + .0022 * math.sin(.83 * t - .57);
     final shift = .0105 * math.sin(.27 * travel) +
         .0036 * math.sin(.58 * travel + .9) +
@@ -179,14 +180,23 @@ class _WinterSkyEdge extends CustomPainter {
     c.translate(w / 2, 0);
     c.scale(overscan, 1);
     c.translate(-w / 2, 0);
-    final paint = Paint()..filterQuality = FilterQuality.low;
+    final paint = Paint()..filterQuality = FilterQuality.medium;
     void layer(int index, double alpha) {
       final img = art.planes[index];
+      final y = img.height * edge;
+      // Reflect a proportionally sized real sky region about the hero's actual
+      // top edge. The old 1.74% strip was stretched over the entire pull area.
+      final depth = math.min(img.height * .32,
+          math.max(1.0, h * img.width / (w * overscan)));
+      c.save();
+      c.translate(0, h);
+      c.scale(1, -1);
       c.drawImageRect(
           img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height * edge),
+          Rect.fromLTWH(0, y, img.width.toDouble(), depth),
           Rect.fromLTWH(w * shift, 0, w, h),
           paint..color = Colors.white.withValues(alpha: alpha));
+      c.restore();
     }
 
     final k = s.keyLight <= 2 ? s.keyLight : 2 + (s.keyLight - 2) * 2;

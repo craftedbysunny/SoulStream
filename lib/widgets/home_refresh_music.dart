@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -159,23 +158,15 @@ class HomeMusicRefreshReveal extends StatelessWidget {
               right: 0,
               top: stageHeight + 214 * progress,
               height: 116,
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: 2.4 * shimmer,
-                    sigmaY: 2.4 * shimmer,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          _fade(accent, shimmer * 0.28),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      _fade(accent, shimmer * 0.28),
+                      Colors.transparent,
+                    ],
                   ),
                 ),
               ),

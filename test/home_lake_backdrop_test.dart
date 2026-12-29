@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:soulstream/models/lake_sky.dart';
+import 'package:soulstream/festive_motion/festive_scene_config.dart';
 import 'package:soulstream/models/lake_weather.dart';
 import 'package:soulstream/models/weather_mood.dart';
 import 'package:soulstream/widgets/home_lake_backdrop.dart';
@@ -25,6 +26,27 @@ void main() {
       expect(result.feedGradient.colors.first, result.edge);
       expect(result.feedGradient.colors.last, result.feed);
     }
+  });
+
+  test('Seasonal Home palette follows the live scene light and celebration', () {
+    final states = [
+      const FestiveSeasonState(light: 0, celebrationMorph: .5),
+      const FestiveSeasonState(light: 1, celebrationMorph: .5),
+      const FestiveSeasonState(light: 2, celebrationMorph: .5),
+      const FestiveSeasonState(light: 3, celebrationMorph: .5),
+    ];
+    final palettes = states.map(HomeLakePalette.fromFestiveScene).toList();
+    expect(palettes.map((p) => p.edge).toSet(), hasLength(4));
+    expect(palettes.map((p) => p.feed).toSet(), hasLength(4));
+    for (final p in palettes) {
+      expect(p.feedGradient.colors.first, p.edge);
+      expect(p.feedGradient.colors.last, p.feed);
+      expect(p.feed.computeLuminance(), lessThan(.12));
+    }
+    expect(HomeLakePalette.fromFestiveScene(
+      const FestiveSeasonState(light: 2, celebrationMorph: 0)).edge,
+      isNot(HomeLakePalette.fromFestiveScene(
+        const FestiveSeasonState(light: 2, celebrationMorph: 1)).edge));
   });
 
   testWidgets('Home seam introduces no space or changed scroll geometry', (tester) async {

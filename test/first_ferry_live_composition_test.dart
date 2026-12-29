@@ -112,6 +112,14 @@ void main() {
       image.dispose();
     });
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(MaterialApp(home: FerryScope(
+      controller: c, homePalette: home,
+      child: const Align(alignment: Alignment.topCenter,
+        child: SizedBox(width: 320, height: 82, child: SolsticeRefreshBackdrop())),
+    )));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('first_ferry_refresh_sky')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });

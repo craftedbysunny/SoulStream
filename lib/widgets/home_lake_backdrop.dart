@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../festive_motion/festive_scene_config.dart';
 import '../models/lake_sky.dart';
 import '../models/lake_weather.dart';
 
@@ -57,6 +58,19 @@ class HomeLakePalette {
       mix(night.feed, day.feed, sunrise.feed, sunset.feed, wet.feed, frost.feed),
       mix(night.surface, day.surface, sunrise.surface, sunset.surface, wet.surface, frost.surface),
     );
+  }
+
+  /// Continue the currently authored festive sky/snow lighting into Home.
+  /// It follows the same continuous state, not a fixed seasonal override.
+  factory HomeLakePalette.fromFestiveScene(FestiveSeasonState state) {
+    final scene = FestivePalette.resolve(state);
+    const dark = Color(0xff0d1622);
+    final hue = Color.lerp(scene.skyMid, scene.snowShadow, .56)!;
+    final edge = Color.lerp(hue, dark, .63)!;
+    final bridge = Color.lerp(edge, dark, .22)!;
+    final feed = Color.lerp(edge, dark, .55)!;
+    final surface = Color.lerp(edge, scene.snowShadow, .13)!;
+    return HomeLakePalette(edge, bridge, feed, surface);
   }
 
   LinearGradient get feedGradient => LinearGradient(

@@ -1399,17 +1399,15 @@ class IndiaMusicScreenState extends State<IndiaMusicScreen> {
           );
           final weather = LakeWeather.forReport(report);
           final ordinaryPalette = HomeLakePalette.fromScene(sky, weather);
-          final palette = FerryScope.of(context)?.homePalette ??
-              (solsticeActiveOf(context)
-                  ? HomeLakePalette(const Color(0xff1d353e), const Color(0xff1d353e),
-                      ordinaryPalette.feed, ordinaryPalette.surface)
-                  : ordinaryPalette);
+          final seasonalPalette = FerryScope.of(context)?.homePalette ??
+              solsticeHomePaletteOf(context);
+          final palette = seasonalPalette ?? ordinaryPalette;
           Widget section(Widget child) => HomeLakeSection(palette: palette, child: child);
           return SoulRefreshWrapper(
             storySubject: 'your Home mix',
             musicNotes: true,
             homeSkyContinuation: _homeSkyContinuation,
-            homeSkyEdgeColor: lakeSceneSkyColors(sky, weather, weather.haze).first,
+            homeSkyEdgeColor: seasonalPalette?.edge ?? lakeSceneSkyColors(sky, weather, weather.haze).first,
             onRefresh: () => _refresh(rotate: true, requireMusic: true),
             child: FutureBuilder(
               future: _shelves,

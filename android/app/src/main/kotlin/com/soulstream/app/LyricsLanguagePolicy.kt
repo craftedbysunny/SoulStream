@@ -96,6 +96,7 @@ internal object RomanHindiLyrics {
         "meree", "thee", "thaa", "duaa", "dua", "tha", "thi"
     )
     private val english = setOf("the", "and", "you", "your", "this", "that",
+        "is", "am", "it", "they", "she", "he", "of", "in", "for", "from",
         "are", "was", "were", "with", "have", "will", "love", "feel",
         "just", "only", "my", "yourself", "not", "when", "what", "can", "don't")
     private val known = mapOf(

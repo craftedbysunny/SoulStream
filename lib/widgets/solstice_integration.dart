@@ -14,6 +14,7 @@ import '../services/app_preferences.dart';
 import '../services/app_haptics.dart';
 import '../screens/festive_collection_screen.dart';
 import '../first_ferry/first_ferry_scene.dart';
+import 'home_lake_backdrop.dart';
 
 /// Mount a single clock and one decoded art set above the actual Navigator.
 /// No new routes, playback, catalogs, permissions or persistence are introduced.
@@ -184,6 +185,13 @@ bool solsticeActiveOf(BuildContext context) =>
     FerryScope.of(context) != null ||
     (_SolsticeScope.of(context)?.seasonal ?? false);
 
+/// Home-only palette derived from the same live seasonal state as its hero.
+HomeLakePalette? solsticeHomePaletteOf(BuildContext context) {
+  final state = FestiveAtmosphereScope.maybeOf(context)?.state;
+  return state == null || state.isOrdinarySoulStream
+      ? null : HomeLakePalette.fromFestiveScene(state);
+}
+
 /// Main Home refresh strip inherits the exact same sky plates and shared clock.
 class SolsticeRefreshBackdrop extends StatelessWidget {
   const SolsticeRefreshBackdrop({super.key});
@@ -191,12 +199,13 @@ class SolsticeRefreshBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final ferry = FerryScope.of(context);
     if (ferry != null)
-      return ColoredBox(
-          color: ferry.homePalette.edge, child: const SizedBox.expand());
+      return const FerryHeroBackdrop(homeHeader: true, skyExtension: true);
     final art = _SolsticeScope.of(context)?.art;
+    final state = FestiveAtmosphereScope.maybeOf(context)?.state;
+    final sky = state == null ? const Color(0xff1d353e) : FestivePalette.resolve(state).skyTop;
     return ColoredBox(
       key: const ValueKey('solstice-refresh-sky'),
-      color: const Color(0xff1d353e),
+      color: sky,
       child:
           art == null ? const SizedBox.expand() : WinterSkyExtension(art: art),
     );
@@ -222,8 +231,9 @@ class SolsticeHeroBackdrop extends StatelessWidget {
     final art = scope?.art;
     // This version never reverts its main scenery to the old theme. During
     // load/failure use the matching neutral backdrop, not an ordinary lake.
+    final homePalette = homeHeader ? solsticeHomePaletteOf(context) : null;
     final backdrop = scope?.seasonal == true
-        ? const ColoredBox(color: Color(0xff1d353e))
+        ? ColoredBox(color: homePalette?.edge ?? const Color(0xff1d353e))
         : ordinary;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -247,7 +257,7 @@ class SolsticeHeroBackdrop extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      const ColoredBox(color: Color(0xff1d353e)),
+                      ColoredBox(color: homePalette?.edge ?? const Color(0xff1d353e)),
                       Positioned(
                         top: 0,
                         left: 0,
@@ -255,19 +265,19 @@ class SolsticeHeroBackdrop extends StatelessWidget {
                         height: constraints.maxHeight * 198 / 228,
                         child: WinterHeroScene(art: art, pan: pan),
                       ),
-                      const DecoratedBox(
+                      DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Color(0x2b04091a),
+                              const Color(0x2b04091a),
                               Colors.transparent,
                               Colors.transparent,
-                              Color(0xff112231),
-                              Color(0xff1d353e),
+                              homePalette?.bridge ?? const Color(0xff112231),
+                              homePalette?.edge ?? const Color(0xff1d353e),
                             ],
-                            stops: [0, .31, .66, .861, 1],
+                            stops: const [0, .31, .66, .861, 1],
                           ),
                         ),
                       ),
