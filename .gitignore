@@ -27,3 +27,9 @@ android/app/google-services.json
 android/app/src/**/google-services.json
 *.private.firebase.json
 bridge/node_modules/
+
+# Private original AutoMix runtime artifacts; never included in public CI.
+/android/app/src/main/jniLibs/**/libautomix_*.so
+/android/app/src/originalAutoMixPrivate/jniLibs/
+/android/app/src/originalAutoMixPrivate/assets/
+/original-automix-models/

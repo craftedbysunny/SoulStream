@@ -87,6 +87,23 @@ if (isAnalyticsPreview && !isPreview) {
     throw new GradleException("Analytics requires the isolated Preview build")
 }
 
+// Original AutoMix development binaries/models are private. Ordinary and
+// public CI builds compile only the unavailable-channel shim and never fetch or
+// package its inference runtime. An explicitly opted-in private preview can
+// use the exact locally prepared native libraries.
+def originalAutoMixPrivateRuntime = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_PRIVATE_RUNTIME") == "true"
+def originalAutoMixNativeDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR")
+if (originalAutoMixPrivateRuntime) {
+    if (!isPreview || !isPrivateTestBuild || isOfficialRelease || isAnalyticsPreview || isSoulmateTest) {
+        throw new GradleException("Original AutoMix runtime requires isolated private preview")
+    }
+    if (!originalAutoMixNativeDir ||
+        !file("${originalAutoMixNativeDir}/arm64-v8a/libautomix_native.so").exists() ||
+        !file("${originalAutoMixNativeDir}/arm64-v8a/libautomix_decode.so").exists()) {
+        throw new GradleException("Private verified AutoMix native artifacts are required")
+    }
+}
+
 android {
     namespace = "com.soulstream.app"
     compileSdk = 36
@@ -123,6 +140,17 @@ android {
         sourceSets.release.manifest.srcFile "src/analyticsPreview/AndroidManifest.xml"
     } else if (isPreview) {
         sourceSets.release.manifest.srcFile "src/preview/AndroidManifest.xml"
+    }
+
+    sourceSets {
+        main {
+            if (originalAutoMixPrivateRuntime) {
+                java.srcDirs += ["src/originalAutoMixPrivate/java", "src/originalAutoMixPrivate/kotlin"]
+                jniLibs.srcDir originalAutoMixNativeDir
+            } else {
+                java.srcDirs += ["src/originalAutoMixUnavailable/kotlin"]
+            }
+        }
     }
 
     // This universal GitHub APK is downloaded directly, without Play's
@@ -188,6 +216,10 @@ flutter {
 }
 
 dependencies {
+    // Only an explicitly authorized private preview uses the pinned ORT dependency.
+    if (originalAutoMixPrivateRuntime) {
+        implementation "com.microsoft.onnxruntime:onnxruntime-android:1.27.0"
+    }
     // Match the pinned just_audio Android renderer.
     implementation "androidx.media3:media3-exoplayer:1.4.1"
     // On-device, user-opt-in translation; no remote lyric requests.

@@ -202,6 +202,7 @@ class PlaybackConflictResolver {
     double manualCrossfadeSeconds = 0.0,
     bool automixEnabled = false,
     bool automixModelInstalled = false,
+    bool originalAutomixQaAccepted = false,
     double beatConfidence = 0.0,
   }) {
     final reasons = <String, String>{};
@@ -369,7 +370,7 @@ class PlaybackConflictResolver {
       // Automix vs manual crossfade
       final canAutomix = automixEnabled &&
           automixModelInstalled &&
-          beatConfidence >= minAutomixBeatConfidence;
+          (originalAutomixQaAccepted || beatConfidence >= minAutomixBeatConfidence);
       if (canAutomix) {
         automixActive = true;
         crossfadeActive = false;

@@ -75,6 +75,7 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private var originalAutoMixChannel: com.soulstream.app.automix.OriginalAutoMixChannel? = null
     private var sharedTrackChannel: MethodChannel? = null
     private var pendingSharedTrack: String? = null
 
@@ -205,6 +206,8 @@ class MainActivity : AudioServiceActivity() {
     private var verifiedBitPerfectEncoding: String? = null
 
     override fun onDestroy() {
+        originalAutoMixChannel?.dispose()
+        originalAutoMixChannel = null
         lyricsTranslationBridge?.dispose()
         lyricsTranslationBridge = null
         stopSoulmateTone()
@@ -275,6 +278,8 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 
         super.configureFlutterEngine(flutterEngine)
+        originalAutoMixChannel?.dispose()
+        originalAutoMixChannel = com.soulstream.app.automix.OriginalAutoMixChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         lyricsTranslationBridge?.dispose()
         lyricsTranslationBridge = LyricsTranslationBridge(flutterEngine.dartExecutor.binaryMessenger)
         sharedTrackChannel = MethodChannel(

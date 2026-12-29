@@ -39,6 +39,10 @@ jobs:
           test "${#tests[@]}" -gt 0
           kotlinc android/app/src/main/kotlin/com/soulstream/app/LyricsLanguagePolicy.kt test/native/lyrics_language_policy_check.kt -include-runtime -d "$RUNNER_TEMP/lyrics-language-policy.jar"
           java -jar "$RUNNER_TEMP/lyrics-language-policy.jar"
+          # Intentional source-only AutoMix fallback check; does not build an APK
+          # or install/download any inference model or private native artifact.
+          kotlinc android/app/src/originalAutoMixUnavailable/kotlin/com/soulstream/app/automix/OriginalAutoMixChannel.kt test/native/original_automix/*.kt -include-runtime -d "$RUNNER_TEMP/original-automix-unavailable.jar"
+          java -jar "$RUNNER_TEMP/original-automix-unavailable.jar"
           flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true "${tests[@]}"
   build:
     if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}

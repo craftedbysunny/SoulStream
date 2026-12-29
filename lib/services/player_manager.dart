@@ -30,6 +30,7 @@ import 'music_request_order.dart';
 import 'playback_cache.dart';
 import 'playback_artwork.dart';
 import 'playback_engine_config.dart';
+import 'original_automix.dart';
 import 'playback_recovery_policy.dart';
 import 'recommendation_filter.dart';
 import 'disliked_tracks.dart';
@@ -103,7 +104,7 @@ class PlayerManager extends ChangeNotifier {
   void _publishBuffered(Duration nativePosition) {
     _buffered.value = _entireTrackAvailable && _duration > Duration.zero
         ? _duration
-        : nativePosition;
+        : _originalTrackPosition(nativePosition);
   }
 
   void _cacheSettingsChanged() {
@@ -191,7 +192,96 @@ class PlayerManager extends ChangeNotifier {
   bool get isCrossfading => _isCrossfading;
   Timer? _crossfadeTimer;
 
-  AutomixModelInfo get automixModelInfo => AutomixModelInfo.defaultPinned;
+  // Device-test gate deliberately false in ordinary builds. Original engine
+  // output and all upstream QA gates must be ready before its route is used.
+  final _originalAutoMix = OriginalAutoMixCoordinator();
+  OriginalAutoMixPlan? _activeOriginalAutoMix;
+  int _originalAutoMixAttempt = -1;
+  bool _activatingOriginalAutoMix = false;
+  AutomixModelInfo get automixModelInfo => originalAutoMixDeviceTest
+      ? const AutomixModelInfo(
+          version: 'vertex-b2d4df9-fp32',
+          sha256Checksum: '67ff8751f309c7dbc5914b7c882ac050a6829da43eecb59c0d0feab12f3c38de',
+          sizeBytes: 342362327,
+          blockerReason: 'Original models require private installation and Android device validation',
+        )
+      : AutomixModelInfo.defaultPinned;
+
+  bool get _originalAutoMixAllowed {
+    final prefs = AppPreferences.instance;
+    return originalAutoMixDeviceTest && prefs.automixEnabled &&
+        !prefs.bitPerfectOutput && !prefs.dolbyAtmos &&
+        !_skipSilence && _playbackSpeed == 1.0 && !_soulmateGuest &&
+        !_stopAfterTrack && !_isShuffling && _loopMode != LoopModeOption.one;
+  }
+
+  Duration _originalTrackPosition(Duration position) =>
+      _activeOriginalAutoMix?.sourcePosition(position) ?? position;
+
+  void _prepareOriginalAutoMix() {
+    if (!_originalAutoMixAllowed || !_hasLoadedTrack || !_playWhenReady ||
+        _activeOriginalAutoMix != null || _originalAutoMixAttempt == _playbackRequest ||
+        _currentSong == null || _currentIndex < 0 || _currentIndex + 1 >= _queue.length) {
+      return;
+    }
+    final a = _currentSong!, b = _queue[_currentIndex + 1];
+    if (!_canAdvanceTo(b) || !_originalAutoMix.eligible(a, b)) return;
+    final request = _playbackRequest;
+    _originalAutoMixAttempt = request;
+    unawaited(_originalAutoMix.prepare(a, b, AppPreferences.instance.automixPerformance)
+        .whenComplete(() {
+          if (request == _playbackRequest && !_disposed) unawaited(syncPlaybackEngine());
+        }));
+  }
+
+  bool _tryOriginalAutoMix(Duration nativePosition) {
+    if (!_originalAutoMixAllowed || _activeOriginalAutoMix != null ||
+        _activatingOriginalAutoMix || _isCrossfading || !_playWhenReady ||
+        _currentSong == null || _currentIndex < 0 || _currentIndex + 1 >= _queue.length) {
+      return false;
+    }
+    final a = _currentSong!, b = _queue[_currentIndex + 1];
+    final ready = _originalAutoMix.ready;
+    if (ready != null && (!identical(ready.outgoing, a) || !identical(ready.incoming, b) ||
+        nativePosition > ready.start + const Duration(milliseconds: 150))) {
+      _originalAutoMix.cancel();
+      unawaited(syncPlaybackEngine());
+      return false;
+    }
+    if (!_canAdvanceTo(b)) {
+      _originalAutoMix.cancel();
+      unawaited(syncPlaybackEngine());
+      return false;
+    }
+    final plan = _originalAutoMix.takeIfReady(a, b, nativePosition);
+    if (plan == null) return false;
+    _activatingOriginalAutoMix = true;
+    // This is the rendered original 8-bar PCM, not another volume crossfade.
+    // Android timing/gap validation is required before the device-test flag
+    // can be enabled in normal distributions.
+    unawaited(_playSong(b, queue: _queue, queueTitle: _queueTitle,
+        startAt: plan.sourcePosition(nativePosition),
+        originalAutoMixPlan: plan, originalRenderedStart: nativePosition)
+        .whenComplete(() { _activatingOriginalAutoMix = false; }));
+    return true;
+  }
+
+  void _invalidateOriginalAutoMix() {
+    _originalAutoMixAttempt = -1;
+    _originalAutoMix.cancel();
+  }
+
+  Future<void> _leaveOriginalAutoMixIfNeeded() async {
+    if (_activeOriginalAutoMix == null || _originalAutoMixAllowed ||
+        _activatingOriginalAutoMix || _currentSong == null) return;
+    final song = _currentSong!;
+    final position = _checkpointPosition;
+    _activatingOriginalAutoMix = true;
+    try {
+      await _playSong(song, queue: _queue, startAt: position,
+          reuseCurrent: true, startPlaying: _playWhenReady);
+    } finally { _activatingOriginalAutoMix = false; }
+  }
 
   bool _isSleepFading = false;
 
@@ -1026,6 +1116,10 @@ class PlayerManager extends ChangeNotifier {
   bool _lastPreferOriginalRecordings = AppPreferences.instance.preferOriginalRecordings;
 
   void _onPreferencesChanged() {
+    if (!_originalAutoMixAllowed) {
+      _invalidateOriginalAutoMix();
+      unawaited(_leaveOriginalAutoMixIfNeeded());
+    }
     final prefer = AppPreferences.instance.preferOriginalRecordings;
     if (_lastPreferOriginalRecordings != prefer) {
       _lastPreferOriginalRecordings = prefer;
@@ -1229,6 +1323,9 @@ class PlayerManager extends ChangeNotifier {
       skipSilenceEnabled: _skipSilence, silenceFailure: silenceFailure ?? waiting,
       fadesEnabled: _fadeOutOnPause, manualCrossfadeSeconds: _crossfadeSeconds.toDouble(),
       automixEnabled: prefs.automixEnabled,
+      automixModelInstalled: _originalAutoMix.modelVerified || _activeOriginalAutoMix != null,
+      originalAutomixQaAccepted: _originalAutoMixAllowed &&
+          (_originalAutoMix.ready != null || _activeOriginalAutoMix != null),
     );
     if (!_effectivePlaybackState.fadesActive) _cancelSleepFade();
     if (!_effectivePlaybackState.crossfadeActive && _isCrossfading) _cancelCrossfade();
@@ -1344,8 +1441,9 @@ class PlayerManager extends ChangeNotifier {
       }),
     );
     _playerListeners.add(
-      player.positionStream.listen((position) {
+      player.positionStream.listen((nativePosition) {
         if (!identical(player, _audioPlayer) || !_hasLoadedTrack) return;
+        final position = _originalTrackPosition(nativePosition);
         if (_retryAttempt > 0 && player.playing &&
             player.processingState == ProcessingState.ready &&
             position > _position.value) {
@@ -1398,6 +1496,8 @@ class PlayerManager extends ChangeNotifier {
           final seed = _currentSong;
           if (seed != null) unawaited(_appendUpNextMix(_playbackRequest, seed));
         }
+        if (_tryOriginalAutoMix(nativePosition)) return;
+        _prepareOriginalAutoMix();
         final crossfadeSec =
             _effectivePlaybackState.effectiveCrossfadeSeconds;
         if (crossfadeSec > 0 &&
@@ -1421,7 +1521,7 @@ class PlayerManager extends ChangeNotifier {
       player.durationStream.listen((dur) {
         if (!identical(player, _audioPlayer)) return;
         if (dur != null && (_hasLoadedTrack || _isLoadingTrack)) {
-          _duration = dur;
+          _duration = _activeOriginalAutoMix == null ? dur : _originalTrackPosition(dur);
           if (_hasLoadedTrack) _publishBuffered(player.bufferedPosition);
           notifyListeners();
         }
@@ -1652,6 +1752,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> pausePlayback() async {
+    _invalidateOriginalAutoMix();
     PlaybackStartDiagnostics.instance.cancel();
     manualQuality.cancel();
     higherLossy.cancel();
@@ -1701,7 +1802,7 @@ class PlayerManager extends ChangeNotifier {
         _downloadService.resolveLocalPath(song) == null &&
         _loadedStreamQuality != AudioSources.instance.streamQuality) {
       await _playSong(song, queue: _queue, reuseCurrent: true,
-          startAt: _audioPlayer.position);
+          startAt: _originalTrackPosition(_audioPlayer.position));
     } else if (_audioPlayer.processingState == ProcessingState.completed) {
       await _handleTrackCompleted();
     } else {
@@ -1713,7 +1814,7 @@ class PlayerManager extends ChangeNotifier {
     final song = _currentSong;
     if (!mediaPlaybackRequested || _isLoadingTrack ||
         !_hasLoadedTrack || song == null) return;
-    final position = _audioPlayer.position;
+    final position = _originalTrackPosition(_audioPlayer.position);
     final stoppedShort = position > Duration.zero &&
         position + const Duration(seconds: 8) < _duration;
     if (song.isYouTubeMusic &&
@@ -1962,7 +2063,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Duration get _checkpointPosition =>
-      _hasLoadedTrack ? _audioPlayer.position : _resumePosition ?? Duration.zero;
+      _hasLoadedTrack ? _originalTrackPosition(_audioPlayer.position) : _resumePosition ?? Duration.zero;
 
   Duration _validResumePosition(Song song, Duration position) {
     if (song.isLiveRadio ||
@@ -2357,8 +2458,10 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> toggleSkipSilence() async {
+    _invalidateOriginalAutoMix();
     final previous = _skipSilence;
     _skipSilence = !previous;
+    if (!_originalAutoMixAllowed) unawaited(_leaveOriginalAutoMixIfNeeded());
     await _persist(_skipKey, (p) => p.setBool(_skipKey, !previous),
         () => _skipSilence = previous);
     await syncPlaybackEngine();
@@ -2401,11 +2504,13 @@ class PlayerManager extends ChangeNotifier {
   int _speedRevision = 0;
   bool _settingSpeed = false;
   Future<void> setPlaybackSpeed(double speed) async {
+    _invalidateOriginalAutoMix();
     final next = speed.clamp(.5, 2.0);
     final previous = _playbackSpeed;
     final revision = ++_speedRevision;
     final audio = _audioPlayer;
     _playbackSpeed = next;
+    if (!_originalAutoMixAllowed) unawaited(_leaveOriginalAutoMixIfNeeded());
     _settingSpeed = true;
     notifyListeners();
     try {
@@ -2866,7 +2971,7 @@ class PlayerManager extends ChangeNotifier {
       await _playSong(song,
           queue: _queue,
           reuseCurrent: true,
-          startAt: _hasLoadedTrack ? _audioPlayer.position : _resumePosition);
+          startAt: _hasLoadedTrack ? _originalTrackPosition(_audioPlayer.position) : _resumePosition);
     }
   }
 
@@ -2941,6 +3046,8 @@ class PlayerManager extends ChangeNotifier {
     String? seekCacheVariant,
     bool discardOutgoing = false,
     bool explicitSelection = false,
+    OriginalAutoMixPlan? originalAutoMixPlan,
+    Duration? originalRenderedStart,
   }) async {
     bool allowed(Song item) => AiCatalogPolicy.allowsPlayback(item,
         automatic: _autoPlayTracks.contains(item) ||
@@ -2953,6 +3060,13 @@ class PlayerManager extends ChangeNotifier {
       }
       return;
     }
+    _invalidateOriginalAutoMix();
+    if (originalAutoMixPlan != null &&
+        (!_originalAutoMixAllowed || originalRenderedStart == null)) {
+      unawaited(_originalAutoMix.discard(originalAutoMixPlan!));
+      originalAutoMixPlan = null;
+    }
+    final previousOriginalMix = _activeOriginalAutoMix;
     probe.begin(_playbackRequest + 1, explicitSelection: explicitSelection);
     if (queue != null && queue.any((item) => !allowed(item))) {
       queue = queue.where(allowed).toList();
@@ -3056,6 +3170,7 @@ class PlayerManager extends ChangeNotifier {
           listOrigin: ListAutoPlaySession.isListOrigin(queue, queueTitle, origin));
     }
     _currentSong = song;
+    _activeOriginalAutoMix = originalAutoMixPlan;
     _pruneHiddenAutomaticQueue();
     _pinnedNext.remove(song);
     _sought = startPosition != null || retryAttempt != 0 || reuseCurrent;
@@ -3124,7 +3239,7 @@ class PlayerManager extends ChangeNotifier {
       if (request != _playbackRequest) return;
       probe.landmark(request, StartupMilestone.downloadsReady);
       final savedDownload = _downloadService.downloadedSongFor(song);
-      var localOverride = savedDownload?.audioUrl;
+      var localOverride = originalAutoMixPlan?.path ?? savedDownload?.audioUrl;
 
       final mediaItem = MediaItem(
         id: song.id.isNotEmpty ? song.id : song.audioUrl,
@@ -3145,25 +3260,28 @@ class PlayerManager extends ChangeNotifier {
             : AudioSource.uri(Uri.parse(localOverride), tag: mediaItem);
         try {
           await probe.prepare(request, () =>
-              _audioPlayer.setAudioSource(localSource, initialPosition: startPosition));
+              _audioPlayer.setAudioSource(localSource, initialPosition: originalAutoMixPlan != null ? originalRenderedStart : startPosition));
           if (request != _playbackRequest) return;
-          _playingDownload = true;
-          streamSource = 'Downloaded Offline';
+          _playingDownload = originalAutoMixPlan == null;
+          streamSource = originalAutoMixPlan == null ? 'Downloaded Offline' : 'Original AutoMix';
           final format = savedDownload?.localAudioQualityLabel.isNotEmpty == true
               ? savedDownload!.localAudioFormat
               : '';
-          streamBitDepth = savedDownload?.localAudioBitDepth;
+          streamBitDepth = originalAutoMixPlan == null ? savedDownload?.localAudioBitDepth : 24;
           streamBitrate = savedDownload?.localAudioBitrate;
-          streamSampleRate = savedDownload?.localAudioSampleRate;
-          streamCodec = format.isNotEmpty
-              ? format
-              : null;
+          streamSampleRate = originalAutoMixPlan == null ? savedDownload?.localAudioSampleRate : 44100;
+          streamCodec = originalAutoMixPlan != null ? "PCM24" : (format.isNotEmpty ? format : null);
         } catch (_) {
           if (request != _playbackRequest) return;
           // Missing/unreadable files may still be present in metadata. For
           // online selections retain their normal source fallback, without
           // deleting or relabeling a user's saved file.
-          if (song.isLocalDevice) rethrow;
+          if (originalAutoMixPlan != null) {
+            final failed = originalAutoMixPlan!;
+            originalAutoMixPlan = null;
+            _activeOriginalAutoMix = null;
+            unawaited(_originalAutoMix.discard(failed));
+          } else if (song.isLocalDevice) rethrow;
           localOverride = null;
         }
       }
@@ -3466,6 +3584,9 @@ class PlayerManager extends ChangeNotifier {
       // The failure handler owns the best-effort outgoing pause.
       _handlePlaybackFailure(request, song, resumeAt: startPosition, error: e);
     } finally {
+      if (previousOriginalMix != null && !identical(previousOriginalMix, _activeOriginalAutoMix)) {
+        unawaited(_originalAutoMix.discard(previousOriginalMix));
+      }
       // Optional network work must not compete with opening the audio source.
       // On a failed first attempt it still starts, even if playback retries.
       if (request == _playbackRequest && retryAttempt == 0 && !reuseCurrent) {
@@ -3663,7 +3784,7 @@ class PlayerManager extends ChangeNotifier {
     _analyticsBuffer?.finish(success: false);
     _analyticsBuffer = null;
     final position = resumeAt ??
-        (_hasLoadedTrack ? _audioPlayer.position : _resumePosition);
+        (_hasLoadedTrack ? _originalTrackPosition(_audioPlayer.position) : _resumePosition);
     _resumePosition = position;
     if (position != null) _position.value = position;
     final cached = _cachedSource;
@@ -4073,6 +4194,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   Future<void> _seekInternal(Duration position) async {
+    _invalidateOriginalAutoMix();
     PlaybackStartDiagnostics.instance.cancel();
     if (_isLoadingTrack || _currentSong == null) return;
     manualQuality.cancel();
@@ -4083,6 +4205,11 @@ class PlayerManager extends ChangeNotifier {
     if (position.isNegative) position = Duration.zero;
     if (_duration > Duration.zero && position > _duration) position = _duration;
     if (_hasLoadedTrack) {
+      if (_activeOriginalAutoMix != null) {
+        await _playSong(_currentSong!, queue: _queue, startAt: position,
+            reuseCurrent: true, startPlaying: _playWhenReady);
+        return;
+      }
       final readyVariant = _readySeekVariant;
       if (readyVariant != null && _playbackCache.limitMb > 0 && !lossless.active) {
         // Switch on an explicit seek, not during uninterrupted playback.
@@ -4132,6 +4259,9 @@ class PlayerManager extends ChangeNotifier {
     _retryTimer = null;
     _bufferTimer?.cancel();
     _bufferTimer = null;
+    _invalidateOriginalAutoMix();
+    final stoppedOriginalMix = _activeOriginalAutoMix;
+    _activeOriginalAutoMix = null;
     final request = ++_playbackRequest;
     _hasLoadedTrack = false;
     _isLoadingTrack = false;
@@ -4168,6 +4298,7 @@ class PlayerManager extends ChangeNotifier {
     cancelSleepTimer();
     if (discardOutgoing) notifyListeners();
     await _audioPlayer.stop();
+    if (stoppedOriginalMix != null) unawaited(_originalAutoMix.discard(stoppedOriginalMix));
     if (request == _playbackRequest) {
       _useCachedSource(null);
       unawaited(syncPlaybackEngine());
@@ -4203,6 +4334,7 @@ class PlayerManager extends ChangeNotifier {
   Future<void> playNext() => _advance(manualNext: true);
 
   Future<void> _advance({required bool manualNext}) async {
+    _invalidateOriginalAutoMix();
     if (_soulmateGuest) return;
     if (_queue.isEmpty || (!manualNext && !mediaPlaybackRequested)) return;
     _cancelCrossfade();
@@ -4263,6 +4395,10 @@ class PlayerManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    _invalidateOriginalAutoMix();
+    final active = _activeOriginalAutoMix;
+    _activeOriginalAutoMix = null;
+    if (active != null) unawaited(_originalAutoMix.discard(active));
     _disposed = true;
     if (_listeningSession != null) {
       ListeningContext.instance.removeListener(_listeningPolicy);
