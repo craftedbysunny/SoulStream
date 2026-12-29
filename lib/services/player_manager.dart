@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../models/playback_origin.dart';
@@ -29,6 +30,7 @@ import 'music_request_order.dart';
 import 'playback_cache.dart';
 import 'playback_artwork.dart';
 import 'playback_engine_config.dart';
+import 'playback_recovery_policy.dart';
 import 'recommendation_filter.dart';
 import 'disliked_tracks.dart';
 import 'session_discovery.dart';
@@ -277,7 +279,11 @@ class PlayerManager extends ChangeNotifier {
   bool get isWaitingToRetry => _retryTimer != null;
   Timer? _bufferTimer;
   int _retryAttempt = 0;
-  static const _maxPlaybackRetries = 3;
+  bool _recoveringNetwork = false;
+  bool? _networkAvailable;
+  StreamSubscription<List<ConnectivityResult>>? _networkRetrySubscription;
+  int _networkWatchGeneration = 0;
+  int _networkStatusRevision = 0;
   bool _recordedCurrentTrack = false;
   bool _recordedListeningStart = false;
   bool _soulmateGuest = false;
@@ -940,7 +946,12 @@ class PlayerManager extends ChangeNotifier {
     }));
     _bindActivePlayerListeners();
     _playbackLifecycle = AppLifecycleListener(
-      onResume: () => unawaited(syncYouTubeLikes()),
+      onResume: () {
+        unawaited(syncYouTubeLikes());
+        if (_networkRetrySubscription != null) {
+          unawaited(_refreshRetryConnectivity());
+        }
+      },
       onHide: () => unawaited(_savePlayback()),
       onDetach: () => unawaited(_savePlayback()),
     );
@@ -1263,7 +1274,7 @@ class PlayerManager extends ChangeNotifier {
             ));
             return;
           }
-          _handlePlaybackFailure(_playbackRequest, song);
+          _handlePlaybackFailure(_playbackRequest, song, error: error);
         }
       }),
     );
@@ -1305,11 +1316,7 @@ class PlayerManager extends ChangeNotifier {
             state.processingState == ProcessingState.buffering &&
             song != null &&
             song.isYouTubeMusic) {
-          final request = _playbackRequest;
-          _bufferTimer ??= Timer(const Duration(seconds: 20), () {
-            _bufferTimer = null;
-            _handlePlaybackFailure(request, song);
-          });
+          _watchBufferedProgress(_playbackRequest, song, player);
         } else {
           _bufferTimer?.cancel();
           _bufferTimer = null;
@@ -1339,6 +1346,14 @@ class PlayerManager extends ChangeNotifier {
     _playerListeners.add(
       player.positionStream.listen((position) {
         if (!identical(player, _audioPlayer) || !_hasLoadedTrack) return;
+        if (_retryAttempt > 0 && player.playing &&
+            player.processingState == ProcessingState.ready &&
+            position > _position.value) {
+          // Native "ready" alone is insufficient: audible progress starts
+          // a fresh retry budget after an actual recovery.
+          _retryAttempt = 0;
+          _stopRetryConnectivity();
+        }
         _position.value = position;
         PlaybackStartDiagnostics.instance.position(_playbackRequest, position,
             playingReady: player.playing &&
@@ -1641,6 +1656,7 @@ class PlayerManager extends ChangeNotifier {
     manualQuality.cancel();
     higherLossy.cancel();
     _playWhenReady = false;
+    _stopRetryConnectivity();
     final request = _playbackRequest;
     _resumeAfterInterruption = null;
     _cancelCrossfade();
@@ -2952,6 +2968,7 @@ class PlayerManager extends ChangeNotifier {
     _retryTimer = null;
     _bufferTimer?.cancel();
     _bufferTimer = null;
+    if (retryAttempt == 0) _stopRetryConnectivity();
     manualQuality.cancel();
     higherLossy.cancel();
     lossless.cancel();
@@ -3085,6 +3102,7 @@ class PlayerManager extends ChangeNotifier {
     final selectionCheckpoint = _savePlayback(position: startPosition);
     notifyListeners();
 
+    Object? networkSourceFailure;
     try {
       if (!crossfadeIncoming && (song.isYouTubeMusic || discardOutgoing) &&
           _audioPlayer.playing) {
@@ -3211,8 +3229,13 @@ class PlayerManager extends ChangeNotifier {
                 }
                 bridge.forget(song.youtubeVideoId);
               }
-            } catch (_) {
+            } catch (error) {
               if (request != _playbackRequest) return null;
+              if (PlaybackRecoveryPolicy.isTransient(error)) {
+                networkSourceFailure = error;
+              } else if (PlaybackRecoveryPolicy.isPermanent(error)) {
+                networkSourceFailure = null;
+              }
               bridge.forget(song.youtubeVideoId);
             }
           }
@@ -3236,8 +3259,13 @@ class PlayerManager extends ChangeNotifier {
                     lowQuality: lowQuality);
                 continue;
               }
-            } catch (_) {
+            } catch (error) {
               if (request != _playbackRequest) return null;
+              if (PlaybackRecoveryPolicy.isTransient(error)) {
+                networkSourceFailure = error;
+              } else if (PlaybackRecoveryPolicy.isPermanent(error)) {
+                networkSourceFailure = null;
+              }
               _youtube.invalidateAudio(song.youtubeVideoId,
                   lowQuality: lowQuality);
               continue;
@@ -3319,7 +3347,8 @@ class PlayerManager extends ChangeNotifier {
         if (request != _playbackRequest) return;
         probe.landmark(request, StartupMilestone.catalogCandidatesFinished);
         if (selected == null) {
-          throw StateError('No usable audio stream was available');
+          throw networkSourceFailure ??
+              StateError('No usable audio stream was available');
         }
       } else if (cached == null && localOverride == null) {
         probe.attemptingSource(request,
@@ -3435,7 +3464,7 @@ class PlayerManager extends ChangeNotifier {
       }
       // Schedule recovery even if the failed native source cannot pause.
       // The failure handler owns the best-effort outgoing pause.
-      _handlePlaybackFailure(request, song, resumeAt: startPosition);
+      _handlePlaybackFailure(request, song, resumeAt: startPosition, error: e);
     } finally {
       // Optional network work must not compete with opening the audio source.
       // On a failed first attempt it still starts, even if playback retries.
@@ -3466,10 +3495,10 @@ class PlayerManager extends ChangeNotifier {
           _audioPlayer.processingState != ProcessingState.completed) {
         _handlePlaybackFailure(request, song);
       }
-    } catch (_) {
+    } catch (error) {
       if (request == _playbackRequest && mediaPlaybackRequested &&
           _hasLoadedTrack) {
-        _handlePlaybackFailure(request, song);
+        _handlePlaybackFailure(request, song, error: error);
       }
     }
   }
@@ -3523,21 +3552,118 @@ class PlayerManager extends ChangeNotifier {
       if (_playWhenReady) {
         unawaited(_audioPlayer.play());
       }
-    } catch (_) {
+    } catch (error) {
       if (request == _playbackRequest) {
-        _handlePlaybackFailure(request, song, resumeAt: position);
+        _handlePlaybackFailure(request, song, resumeAt: position, error: error);
       }
     }
   }
 
-  void _handlePlaybackFailure(int request, Song song, {Duration? resumeAt}) {
+  void _watchBufferedProgress(int request, Song song, AudioPlayer player) {
+    if (_bufferTimer != null) return;
+    final previousBuffered = player.bufferedPosition;
+    final previousPosition = player.position;
+    _bufferTimer = Timer(PlaybackRecoveryPolicy.bufferWindow, () {
+      _bufferTimer = null;
+      if (_disposed || request != _playbackRequest ||
+          !identical(player, _audioPlayer) || !_hasLoadedTrack ||
+          !_playWhenReady || !player.playing ||
+          _audioInterruptions.isNotEmpty ||
+          player.processingState != ProcessingState.buffering) return;
+      if (PlaybackRecoveryPolicy.hasProgress(
+        previousBuffered: previousBuffered,
+        buffered: player.bufferedPosition,
+        previousPosition: previousPosition,
+        position: player.position,
+      )) {
+        _watchBufferedProgress(request, song, player);
+        return;
+      }
+      _handlePlaybackFailure(request, song, networkStall: true);
+    });
+  }
+
+  void _startRetryConnectivity() {
+    if (_networkRetrySubscription != null || _disposed) return;
+    final generation = ++_networkWatchGeneration;
+    try {
+      _networkRetrySubscription = Connectivity().onConnectivityChanged.listen(
+        (results) {
+          if (generation != _networkWatchGeneration || _disposed) return;
+          _networkStatusRevision++;
+          _applyRetryConnectivity(results);
+        },
+        onError: (Object _, StackTrace __) {
+          // Native connectivity is only a hint. The playback retry timer
+          // remains functional on hosts that cannot expose network status.
+        },
+      );
+      unawaited(_refreshRetryConnectivity());
+    } catch (_) {
+      // No source probing or additional requests just to check connectivity.
+    }
+  }
+
+  Future<void> _refreshRetryConnectivity() async {
+    if (_networkRetrySubscription == null || _disposed) return;
+    final generation = _networkWatchGeneration;
+    final revision = _networkStatusRevision;
+    try {
+      final results = await Connectivity().checkConnectivity()
+          .timeout(const Duration(seconds: 2));
+      if (_disposed || generation != _networkWatchGeneration ||
+          revision != _networkStatusRevision) return;
+      _applyRetryConnectivity(results);
+    } catch (_) {
+      // Missing plugin or an unavailable native status is not proof of
+      // offline. Errors in the source open still determine recovery.
+    }
+  }
+
+  void _applyRetryConnectivity(List<ConnectivityResult> results) {
+    final previouslyOffline = _networkAvailable == false;
+    final available = results.any((result) => result != ConnectivityResult.none);
+    _networkAvailable = available;
+    if (!_playWhenReady || _currentSong == null) return;
+    if (!available) {
+      _recoveringNetwork = true;
+    } else if (previouslyOffline) {
+      // A restored link starts a new budget, even when an audio-focus
+      // interruption has temporarily suspended the timer.
+      _retryAttempt = 0;
+      if (_retryTimer != null && _audioInterruptions.isEmpty) {
+        // Use the same request and saved position; never restart paused,
+        // interrupted or superseded playback on a late connection callback.
+        _retryTimer!.cancel();
+        _retryTimer = null;
+        _schedulePlaybackRetry(_playbackRequest, _currentSong!, _resumePosition,
+            immediate: true);
+        notifyListeners();
+      }
+    }
+  }
+
+  void _stopRetryConnectivity() {
+    _networkWatchGeneration++;
+    final subscription = _networkRetrySubscription;
+    _networkRetrySubscription = null;
+    if (subscription != null) {
+      unawaited(subscription.cancel().catchError((Object _) {}));
+    }
+    _networkAvailable = null;
+    _recoveringNetwork = false;
+  }
+
+  void _handlePlaybackFailure(int request, Song song, {Duration? resumeAt,
+      Object? error, bool networkStall = false}) {
     if (request != _playbackRequest || _retryTimer != null) return;
     PlaybackStartDiagnostics.instance.cancel('Playback failed or retrying');
     _analyticsStartup?.finish(success: false, failure: AnalyticsFailure.unknown);
     _analyticsStartup = null;
     _analyticsBuffer?.finish(success: false);
     _analyticsBuffer = null;
-    final position = resumeAt ?? (_hasLoadedTrack ? _audioPlayer.position : null);
+    final position = resumeAt ??
+        (_hasLoadedTrack ? _audioPlayer.position : _resumePosition);
     _resumePosition = position;
     if (position != null) _position.value = position;
     final cached = _cachedSource;
@@ -3546,8 +3672,17 @@ class PlayerManager extends ChangeNotifier {
       _useCachedSource(null);
     }
     // A failed cue or an explicit pause is never permission to restart.
-    final retry = _playWhenReady && song.isYouTubeMusic && !_playingDownload &&
-        _retryAttempt < _maxPlaybackRetries;
+    final eligible = _playWhenReady && song.isYouTubeMusic && !_playingDownload;
+    final permanent = PlaybackRecoveryPolicy.isPermanent(error);
+    if (eligible && !permanent) {
+      _recoveringNetwork = networkStall ||
+          PlaybackRecoveryPolicy.isTransient(error) || _networkAvailable == false;
+      _startRetryConnectivity();
+    } else {
+      _stopRetryConnectivity();
+    }
+    final retry = eligible && PlaybackRecoveryPolicy.canRetry(_retryAttempt,
+        recoveringNetwork: _recoveringNetwork);
     if (retry) {
       _youtube.invalidateAudio(song.youtubeVideoId,
           lowQuality: _dataSaverMode ||
@@ -3560,6 +3695,7 @@ class PlayerManager extends ChangeNotifier {
     } else {
       _playWhenReady = false;
       _resumeAfterInterruption = null;
+      _stopRetryConnectivity();
     }
     _bufferTimer?.cancel();
     _bufferTimer = null;
@@ -3569,21 +3705,34 @@ class PlayerManager extends ChangeNotifier {
     }
   }
 
-  void _schedulePlaybackRetry(int request, Song song, Duration? position) {
-    if (request != _playbackRequest || !_playWhenReady ||
+  void _schedulePlaybackRetry(int request, Song song, Duration? position,
+      {bool immediate = false}) {
+    if (_disposed || request != _playbackRequest || !_playWhenReady ||
         _audioInterruptions.isNotEmpty || _retryTimer != null) return;
     final attempt = _retryAttempt + 1;
-    if (attempt > _maxPlaybackRetries) {
+    if (!PlaybackRecoveryPolicy.canRetry(_retryAttempt,
+        recoveringNetwork: _recoveringNetwork)) {
       _playWhenReady = false;
+      _stopRetryConnectivity();
       _reportPlaybackError(song);
       return;
     }
-    final delay = Duration(seconds: 1 << attempt);
+    final delay = PlaybackRecoveryPolicy.delay(attempt,
+        offline: _networkAvailable == false, immediate: immediate);
     _retryTimer = Timer(delay, () {
       _retryTimer = null;
-      if (request != _playbackRequest || !_playWhenReady) return;
+      if (_disposed || request != _playbackRequest || !_playWhenReady) return;
       if (_audioInterruptions.isNotEmpty) {
         _resumeAfterInterruption = request;
+        return;
+      }
+      if (_networkAvailable == false) {
+        // Keep the play intent and never consume attempts without a network.
+        // Poll OS status as well, because Android may suppress background
+        // connectivity callbacks; no song/metadata endpoint is polled here.
+        _schedulePlaybackRetry(request, song, position);
+        unawaited(_refreshRetryConnectivity());
+        notifyListeners();
         return;
       }
       unawaited(_playSong(song, queue: _queue, retryAttempt: attempt,
@@ -3968,6 +4117,7 @@ class PlayerManager extends ChangeNotifier {
     higherLossy.cancel();
     lossless.cancel();
     _playWhenReady = false;
+    _stopRetryConnectivity();
     final checkpoint = discardOutgoing
         ? _discardPlaybackCheckpoint()
         : _savePlayback();
@@ -4142,6 +4292,7 @@ class PlayerManager extends ChangeNotifier {
     }
     _retryTimer?.cancel();
     _bufferTimer?.cancel();
+    _stopRetryConnectivity();
     YouTubeMusicAuth().removeListener(_onYouTubeAuthChanged);
     _beatTimer?.cancel();
     _sleepTicker?.cancel();
