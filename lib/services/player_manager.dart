@@ -201,8 +201,9 @@ class PlayerManager extends ChangeNotifier {
   AutomixModelInfo get automixModelInfo => originalAutoMixDeviceTest
       ? const AutomixModelInfo(
           version: 'vertex-b2d4df9-fp32',
-          sha256Checksum: '67ff8751f309c7dbc5914b7c882ac050a6829da43eecb59c0d0feab12f3c38de',
-          sizeBytes: 342362327,
+          sha256Checksum: String.fromEnvironment('SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA',
+              defaultValue: '67ff8751f309c7dbc5914b7c882ac050a6829da43eecb59c0d0feab12f3c38de'),
+          sizeBytes: int.fromEnvironment('SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES', defaultValue: 342362327),
           blockerReason: 'Original models require private installation and Android device validation',
         )
       : AutomixModelInfo.defaultPinned;

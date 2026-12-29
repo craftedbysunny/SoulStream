@@ -93,6 +93,8 @@ if (isAnalyticsPreview && !isPreview) {
 // use the exact locally prepared native libraries.
 def originalAutoMixPrivateRuntime = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_PRIVATE_RUNTIME") == "true"
 def originalAutoMixNativeDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR")
+def originalAutoMixAssetDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR")
+def originalAutoMixSourceDir = System.getenv("SOULSTREAM_ORIGINAL_AUTOMIX_SOURCE_DIR")
 if (originalAutoMixPrivateRuntime) {
     if (!isPreview || !isPrivateTestBuild || isOfficialRelease || isAnalyticsPreview || isSoulmateTest) {
         throw new GradleException("Original AutoMix runtime requires isolated private preview")
@@ -101,6 +103,17 @@ if (originalAutoMixPrivateRuntime) {
         !file("${originalAutoMixNativeDir}/arm64-v8a/libautomix_native.so").exists() ||
         !file("${originalAutoMixNativeDir}/arm64-v8a/libautomix_decode.so").exists()) {
         throw new GradleException("Private verified AutoMix native artifacts are required")
+    }
+    if (!originalAutoMixSourceDir || !file("${originalAutoMixSourceDir}/java").isDirectory() || !file("${originalAutoMixSourceDir}/kotlin").isDirectory()) {
+        throw new GradleException("Pinned SoulMix source checkout required")
+    }
+    if (!originalAutoMixAssetDir || !file("${originalAutoMixAssetDir}/original-automix-models/manifest.json").exists()) {
+        throw new GradleException("Private verified AutoMix model bundle is required")
+    }
+    ["cue-detr-fp32.onnx", "htdemucs-tensor-fp32.onnx", "cue-preprocess-tables.bin", "rhythm-mel-44100.bin"].each { name ->
+        if (!file("${originalAutoMixAssetDir}/original-automix-models/${name}").exists()) {
+            throw new GradleException("Missing private model artifact: ${name}")
+        }
     }
 }
 
@@ -145,8 +158,9 @@ android {
     sourceSets {
         main {
             if (originalAutoMixPrivateRuntime) {
-                java.srcDirs += ["src/originalAutoMixPrivate/java", "src/originalAutoMixPrivate/kotlin"]
+                java.srcDirs += ["${originalAutoMixSourceDir}/java", "${originalAutoMixSourceDir}/kotlin"]
                 jniLibs.srcDir originalAutoMixNativeDir
+                assets.srcDir originalAutoMixAssetDir
             } else {
                 java.srcDirs += ["src/originalAutoMixUnavailable/kotlin"]
             }

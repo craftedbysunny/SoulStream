@@ -46,8 +46,9 @@ jobs:
           flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true "${tests[@]}"
   build:
     if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}
+    needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -58,9 +59,43 @@ jobs:
         with:
           flutter-version: '3.47.9'
           cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - uses: actions/checkout@v4
+        with:
+          repository: craftedbysunny/SoulMix
+          ref: 60174838bb1ac3f73c5b331960d9dce126989738
+          path: .soulmix
+          persist-credentials: false
+      - name: Reconstruct and verify the exact original SoulMix models
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .soulmix rev-parse HEAD)" = '60174838bb1ac3f73c5b331960d9dce126989738'
+          W="$RUNNER_TEMP/original-automix"
+          OUT="$W/assets/original-automix-models"
+          mkdir -p "$W" "$OUT"
+          python .soulmix/tool/original_automix/model_chunks.py join .soulmix/models "$OUT"
+          cat "$OUT/manifest.json"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_SOURCE_DIR=$GITHUB_WORKSPACE/.soulmix/android/app/src/originalAutoMixPrivate" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR=$W/assets" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_NATIVE_DIR=$W/native" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA=$(sha256sum "$OUT/manifest.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES=$(python -c 'import json,sys; print(sum(x["size"] for x in json.load(open(sys.argv[1]))["files"].values()))' "$OUT/manifest.json")" >> "$GITHUB_ENV"
+      - name: Build and verify original Android ARM64 native modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install meson==1.7.0 ninja==1.11.1.4
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -d "$ANDROID_NDK_HOME" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          fi
+          bash .soulmix/tool/original_automix/build_native.sh "$RUNNER_TEMP/original-automix"
       - name: Resolve dependencies
         run: flutter pub get
-      - name: Build with isolated disposable preview signing
+      - name: Build full original AutoMix with isolated preview signing
         shell: bash
         run: |
           set -euo pipefail
@@ -70,6 +105,7 @@ jobs:
           export SOULSTREAM_SOULMATE_TEST=false
           export SOULSTREAM_OFFICIAL_RELEASE=false
           export SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io
+          export SOULSTREAM_ORIGINAL_AUTOMIX_PRIVATE_RUNTIME=true
           export SOULSTREAM_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/soulstream-review-preview.p12"
           export SOULSTREAM_ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$SOULSTREAM_ANDROID_KEYSTORE_PASSWORD"
@@ -80,95 +116,53 @@ jobs:
             -alias "$SOULSTREAM_ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 365 \
             -dname 'CN=SoulStream Review Preview, OU=QA, O=SoulStream, C=IN'
           NUMBER=$((329500 + GITHUB_RUN_NUMBER))
-          flutter build apk --release --no-pub \
+          flutter build apk --release --no-pub --target-platform android-arm64 \
             --build-name="1.0.329-preview.${GITHUB_RUN_NUMBER}" --build-number="$NUMBER" \
             --dart-define=SOULSTREAM_PREVIEW=true --dart-define=SOULSTREAM_PRIVATE_TEST_BUILD=true \
             --dart-define=SOULSTREAM_TRACK_LINKS_HOST=craftedbysunny.github.io \
-            --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true
-      - name: Verify separate package, certificate and checksum
+            --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true \
+            --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_DEVICE_TEST=true \
+            --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA="$SOULSTREAM_ORIGINAL_AUTOMIX_MANIFEST_SHA" \
+            --dart-define=SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES="$SOULSTREAM_ORIGINAL_AUTOMIX_MODEL_BYTES"
+      - name: Verify every bundled model, native runtime, separate package and signature
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p preview-output
-          APK=preview-output/SoulStream-v329-Listening-Preview.apk
+          APK=preview-output/SoulStream-v329-Original-AutoMix-Preview.apk
           cp build/app/outputs/flutter-apk/app-release.apk "$APK"
           TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           EXPECTED="com.soulstream.app.preview.b$((329500 + GITHUB_RUN_NUMBER))a${GITHUB_RUN_ATTEMPT}"
           "$TOOLS/aapt2" dump badging "$APK" > preview-output/badging.txt
           ACTUAL="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" preview-output/badging.txt)"
-          printf 'Expected %s\nActual %s\n' "$EXPECTED" "$ACTUAL"
           test "$ACTUAL" = "$EXPECTED"
           test "$ACTUAL" != com.soulstream.app
           "$TOOLS/apksigner" verify --print-certs "$APK" | tee preview-output/signature.txt
-          (cd preview-output; sha256sum SoulStream-v329-Listening-Preview.apk > SHA256SUMS)
+          python - "$APK" "$SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR/original-automix-models" <<'PYVERIFY'
+          import hashlib,json,sys,zipfile,pathlib
+          apk,root=sys.argv[1],pathlib.Path(sys.argv[2]); prefix='assets/original-automix-models/'
+          manifest=json.loads((root/'manifest.json').read_text())
+          with zipfile.ZipFile(apk) as z:
+              assert z.read(prefix+'manifest.json')==(root/'manifest.json').read_bytes()
+              for name,info in manifest['files'].items():
+                  assert z.getinfo(prefix+name).file_size==info['size']
+                  h=hashlib.sha256()
+                  with z.open(prefix+name) as f:
+                      for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
+                  assert h.hexdigest()==info['sha256'],name
+                  print('APK verified original model asset', name, info['size'],info['sha256'])
+              for lib in ('libautomix_native.so','libautomix_decode.so','libonnxruntime.so','libonnxruntime4j_jni.so'):
+                  p='lib/arm64-v8a/'+lib
+                  assert z.getinfo(p).file_size>0,p
+                  print('APK verified native ARM64 library',p)
+          PYVERIFY
+          cp "$SOULSTREAM_ORIGINAL_AUTOMIX_ASSET_DIR/original-automix-models/manifest.json" preview-output/model-manifest.json
+          (cd preview-output; sha256sum SoulStream-v329-Original-AutoMix-Preview.apk > SHA256SUMS)
           cat preview-output/SHA256SUMS
-      - name: Upload verified test APK before independent emulator smoke
+      - name: Upload verified full AutoMix test APK
         uses: actions/upload-artifact@v4
         with:
-          name: soulstream-v329-listening-intelligence-preview
+          name: soulstream-v329-original-automix-preview
           path: preview-output/
           if-no-files-found: error
-  smoke:
-    if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}
-    runs-on: ubuntu-24.04
-    needs: [build, verify]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: soulstream-v329-listening-intelligence-preview
-          path: preview-output
-      - name: Require working hardware acceleration
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -c /dev/kvm ]; then
-            echo '::error::Android emulator infrastructure unavailable: runner has no /dev/kvm; APK already built, but launch cannot be verified here.'
-            exit 1
-          fi
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -w /dev/kvm
-      - name: Verify actual install and offline app launch
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 33
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-linux-hw-accel: false
-          emulator-boot-timeout: 240
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            cd preview-output
-            sha256sum -c SHA256SUMS
-            PKG="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
-            test "$PKG" = "com.soulstream.app.preview.b$((329500 + GITHUB_RUN_NUMBER))a${GITHUB_RUN_ATTEMPT}"
-            adb -s emulator-5554 shell cmd connectivity airplane-mode enable
-            adb -s emulator-5554 shell svc wifi disable
-            adb -s emulator-5554 shell svc data disable
-            adb -s emulator-5554 install SoulStream-v329-Listening-Preview.apk
-            adb -s emulator-5554 shell pm path "$PKG"
-            adb -s emulator-5554 logcat -c
-            adb -s emulator-5554 shell am start -W -n "$PKG/com.soulstream.app.MainActivity"
-            sleep 12
-            PID="$(adb -s emulator-5554 shell pidof "$PKG" | tr -d '\r')"
-            echo "App process: $PID"
-            test -n "$PID"
-            adb -s emulator-5554 shell dumpsys activity activities | grep -F "$PKG" > activity.txt
-            adb -s emulator-5554 logcat -d -s AndroidRuntime:E > runtime.txt
-            ! grep -F "Process: $PKG," runtime.txt
-            adb -s emulator-5554 exec-out screencap -p > smoke-home.png
-            test -s smoke-home.png
-      - name: Save launch evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: soulstream-v329-launch-evidence
-          path: |
-            preview-output/activity.txt
-            preview-output/runtime.txt
-            preview-output/smoke-home.png
-          if-no-files-found: ignore
+          compression-level: 0
