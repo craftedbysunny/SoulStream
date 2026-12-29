@@ -25,19 +25,21 @@ void main() {
   });
   tearDown(() async { await prefs.setPreferOriginalRecordings(false); });
 
-  test('Content Preferences is searchable, default OFF, saves both choices', () async {
-    expect(prefs.preferOriginalRecordings, isFalse);
+  test('Content Preferences is searchable, default ON, saves both choices', () async {
+    expect(prefs.preferOriginalRecordings, isTrue);
     final entry = SettingsRegistry.search('Prefer original recordings')
         .firstWhere((e) => e.id == 'content_prefer_original_recordings');
     expect(entry.category, SettingsCategory.contentPreferences);
+    await prefs.setPreferOriginalRecordings(false);
+    expect((await SharedPreferences.getInstance()).getBool(
+        'content_prefer_original_recordings_v1'),isFalse);
+    await prefs.init();
+    expect(prefs.preferOriginalRecordings,isFalse);
     await prefs.setPreferOriginalRecordings(true);
     expect((await SharedPreferences.getInstance()).getBool(
         'content_prefer_original_recordings_v1'),isTrue);
     await prefs.init();
     expect(prefs.preferOriginalRecordings,isTrue);
-    await prefs.setPreferOriginalRecordings(false);
-    await prefs.init();
-    expect(prefs.preferOriginalRecordings,isFalse);
   });
 
   test('Explicit version labels are recognized, ambiguous song names are not', () {
@@ -56,7 +58,8 @@ void main() {
     }
   });
 
-  test('Only opt-in automatic feed and AutoPlay excludes labeled alternates', () async {
+  test('Enabled automatic feed and AutoPlay exclude labeled alternates; explicit OFF restores them', () async {
+    await prefs.setPreferOriginalRecordings(false);
     final remix = item('aaaaaaaaaaa','A song (Remix)');
     final cover = item('bbbbbbbbbbb','Another song [Cover]');
     final original = item('ccccccccccc','Cover Me',albumId:'MPRE_original');
@@ -88,7 +91,8 @@ void main() {
     }
   });
 
-  test('Strong exact catalog metadata takes priority only when opted in', () async {
+  test('Strong exact catalog metadata takes priority when preference is ON', () async {
+    await prefs.setPreferOriginalRecordings(false);
     final labelOnly = item('aaaaaaaaaaa','A song', artist:'Uploader', artistId:'');
     final officialTopic = item('bbbbbbbbbbb','B song', artistId:'');
     final catalogRecording = item('ccccccccccc','C song',albumId:'MPRE_exact');

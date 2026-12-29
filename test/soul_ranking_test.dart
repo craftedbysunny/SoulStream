@@ -146,28 +146,28 @@ void main() {
     m.record(a.videoId, DayPart.evening, completed: true);
     expect(m.skipped(a.videoId), 0);
   });
-  test('original recording default off, opt-in changes cached candidates, manual selection stays available', () async {
+  test('original recording default ON, explicit OFF changes cached candidates, manual selection stays available', () async {
     final p = AppPreferences.instance;
     final remix = v(125, 'Track (Remix)', 'North');
     final r = SoulRanking(profile(a), SoulMoment(now));
-    expect(p.preferOriginalRecordings, isFalse);
+    expect(p.preferOriginalRecordings, isTrue);
     expect(
       r.build([
         radio(a, [remix]),
       ]).empty,
-      isFalse,
+      isTrue,
     );
-    await p.setPreferOriginalRecordings(true);
+    await p.setPreferOriginalRecordings(false);
     try {
       expect(
         r.build([
           radio(a, [remix]),
         ]).empty,
-        isTrue,
+        isFalse,
       );
       expect(AiCatalogPolicy.allowsPlayback(remix.toSong(explicitSearchSelection: true)), isTrue);
     } finally {
-      await p.setPreferOriginalRecordings(false);
+      await p.setPreferOriginalRecordings(true);
     }
   });
   test(

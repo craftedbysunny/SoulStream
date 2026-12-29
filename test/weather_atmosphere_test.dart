@@ -359,6 +359,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'home_shelves_cache_v6': jsonEncode({
           'signedIn': false,
+          'preferOriginalRecordings': true,
           'savedAt': DateTime.now().millisecondsSinceEpoch,
           'quickPicks': [
             {'id': 'quick', 'youtubeVideoId': 'quick', 'title': 'Quick song', 'artist': 'Quick Artist', 'artistId': 'UC_quick_artist', 'album': 'Quick Album'},

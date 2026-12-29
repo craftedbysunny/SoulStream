@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:soulstream/models/song.dart';
+import 'package:soulstream/services/app_preferences.dart';
 import 'package:soulstream/services/home_recommendations.dart';
 import 'package:soulstream/services/recommendation_filter.dart';
 import 'package:soulstream/services/weather_atmosphere.dart';
@@ -209,7 +210,11 @@ void main() {
     expect(tracks.length, 4);
   });
 
-  test('Merges upload labels while keeping remixes, covers and distinct scripts', () {
+  test('Merges upload labels while keeping remixes, covers and distinct scripts when preference is OFF', () async {
+    final prefs = AppPreferences.instance;
+    final previous = prefs.preferOriginalRecordings;
+    await prefs.setPreferOriginalRecordings(false);
+    addTearDown(() => prefs.setPreferOriginalRecordings(previous));
     final tracks = homeRecommendations([
       [
         _item('a', 'Singer', title: 'তুমি  আমার'),
