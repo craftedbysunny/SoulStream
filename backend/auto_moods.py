@@ -12,9 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 log = logging.getLogger("uvicorn.error")
 from song_recognition import router as song_recognition_router
+from paxsenix_lyrics import router as paxsenix_lyrics_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 app.include_router(song_recognition_router)
+app.include_router(paxsenix_lyrics_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.environ["SOULSTREAM_WEB_ORIGIN"]]
