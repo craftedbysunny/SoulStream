@@ -117,11 +117,16 @@ class SoulRanking {
     if (taste.skipKeys.contains(key) || taste.skipIds.contains(id)) return null;
     final names = credits(s.artist);
     final lead = names.first;
+    final leadIds = taste.artistIds[lead];
+    if (leadIds != null && s.artistId.isNotEmpty && !leadIds.contains(s.artistId)) {
+      return null;
+    }
     final affinity = taste.affinity(s, names);
     final album = taste.byAlbum.containsKey(s.albumId);
     final hasPlayed = taste.known.contains(id) || taste.heard.contains(key);
     final language = languageOf(s);
     final supported = taste.languages[language] ?? 0;
+    final style = taste.genres.isEmpty ? 0 : taste.genres[genreOf(s)] ?? 0;
     final evidence = OriginalRecordingPolicy.catalogEvidence(
       channel: v.channelTitle,
       artistId: v.artistId,
@@ -183,12 +188,12 @@ class SoulRanking {
       }
     }
     score +=
-        math.min<int>(affinity, 16) + (album ? 6 : 0) + math.min<int>(6, supported) + 2 * evidence;
+        math.min<int>(affinity, 16) + (album ? 6 : 0) + math.min<int>(6, math.max(supported, style)) + 2 * evidence;
     if (hasPlayed) score -= taste.recent.contains(id) ? 22 : 13;
     if (lastPage.contains(key)) score -= 7;
     score -= math.min<int>(18, 6 * (taste.penalties[lead] ?? 0));
     final habit = math.min<int>(4, taste.habits[lead] ?? 0);
-    final weather = moment.weatherCue * texture(s);
+    final weather = moment.weatherCue == 0 ? 0 : moment.weatherCue * texture(s);
     final local = moment.local(v.title) || moment.local(v.album);
     if (score < 1) return null;
     return _Ranked(v, key, lead, score, habit, weather, local, why, hasPlayed);
@@ -203,11 +208,14 @@ class SoulRanking {
         if (v.isBlockedByCatalogPolicy) hidden.add(hideKey(v.channelTitle, v.title));
       }
     }
+    // Feed aliases can reuse the same provider object. Evaluate eligibility
+    // once per object per build, never across policy or account changes.
+    final eligible = <YouTubeVideoItem, bool>{};
     final byId = <String, _Ranked>{};
     for (final batch in batches) {
       for (final pair in batch.items.indexed) {
         final v = pair.$2;
-        if (!usable(v, hidden)) continue;
+        if (!eligible.putIfAbsent(v, () => usable(v, hidden))) continue;
         final entry = _candidate(v, batch.request, pair.$1);
         if (entry != null && entry.score > (byId[v.videoId]?.score ?? -1)) {
           byId[v.videoId] = entry;
@@ -228,20 +236,24 @@ class SoulRanking {
       _Ranked? best;
       var high = -1000;
       final picks = rows[shelf]!;
-      final matchingSky =
-          shelf == SoulShelf.weather && picks.isEmpty && pool.any((c) => c.weather > 0);
+      // Change the opening only on corroborated session intent. Keep
+      // subsequent slots available to other directions and new artists.
+      final opening = shelf == SoulShelf.mix && picks.isEmpty && taste.sessionLead != null;
+      final follow = opening && pool.any((c) => c.lead == taste.sessionLead &&
+          !c.familiar && !lastPage.contains(c.key));
+      final availableLead = shelf == SoulShelf.mix && pool.any((c) =>
+          !used[shelf]!.contains(c.lead) && (total[c.lead] ?? 0) < 3);
 
+      final lastLead = picks.isEmpty || shelf != SoulShelf.mix
+          ? null : credits(picks.last.item.channelTitle).first;
       for (final c in pool) {
         if (shelf == SoulShelf.location && local && !c.local) continue;
-        if (matchingSky && c.weather <= 0) continue;
-        if (shelf == SoulShelf.weather && moment.weatherCue != 0 && c.weather < 0) continue;
+        if (follow && (c.lead != taste.sessionLead || c.familiar || lastPage.contains(c.key))) continue;
+        if (availableLead && used[shelf]!.contains(c.lead)) continue;
+        if (shelf == SoulShelf.weather && moment.weatherCue != 0 && c.weather <= 0) continue;
         final hits = total[c.lead] ?? 0;
         if (hits >= 3 || (used[shelf]!.contains(c.lead) && shelf != SoulShelf.mix)) continue;
-        if (shelf == SoulShelf.mix &&
-            picks.isNotEmpty &&
-            credits(picks.last.item.channelTitle).first == c.lead) {
-          continue;
-        }
+        if (lastLead == c.lead) continue;
         final album = c.item.albumId;
         final fatigue =
             hits * 9 +
@@ -266,6 +278,7 @@ class SoulRanking {
       total.update(b.lead, (x) => x + 1, ifAbsent: () => 1);
       albumHits.update(b.item.albumId, (x) => x + 1, ifAbsent: () => 1);
       final why = switch (shelf) {
+        SoulShelf.mix when follow => 'Following your last two listens',
         SoulShelf.location when b.local => 'Catalog mentions ${moment.city!}',
         SoulShelf.time when b.habit >= 2 => 'A regular at this time of day',
         SoulShelf.weather when b.weather > 0 =>
@@ -283,6 +296,15 @@ class SoulRanking {
     if (!taste.cold) {
       if (pool.any((c) => c.habit > 0)) choose(SoulShelf.time);
       if (pool.any((c) => c.weather > 0)) choose(SoulShelf.weather);
+    }
+    // Don't let fallback shelves consume most of a small, credible pool.
+    // The existing primary row exposes three picks before "See all".
+    if (!taste.cold) {
+      while (rows[SoulShelf.mix]!.length < 3 && pool.isNotEmpty) {
+        final size = pool.length;
+        choose(SoulShelf.mix);
+        if (pool.length == size) break;
+      }
     }
     for (var i = 0; i < 9 && pool.isNotEmpty; i++) {
       for (final shelf in SoulShelf.values) {

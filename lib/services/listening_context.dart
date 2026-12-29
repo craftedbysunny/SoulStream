@@ -125,7 +125,7 @@ class ListeningSituation {
             'soft',
             'pop'
           ],
-        _ => const ['upbeat', 'dance', 'pop', 'remix'],
+        _ => const ['upbeat', 'dance', 'pop'],
       };
 }
 
@@ -514,9 +514,14 @@ class ListeningContext extends ChangeNotifier {
     final preferred =
         favoriteArtists.map((artist) => artist.toLowerCase()).toSet();
     final hints = context.titleHints;
+    final words = RegExp(r'[a-z]+');
+    final matches = <String, int>{};
+    for (final track in pool) {
+      final tokens = words.allMatches(track.title.toLowerCase()).map((m) => m[0]!).toSet();
+      matches[track.videoId] = hints.where(tokens.contains).length;
+    }
     int matchScore(YouTubeVideoItem track) {
-      final title = track.title.toLowerCase();
-      return 2 * hints.where(title.contains).length +
+      return 2 * matches[track.videoId]! +
           (preferred.contains(track.channelTitle.toLowerCase()) ? 2 : 0) +
           (heardTracks.contains(track.videoId) ? 0 : 1);
     }
@@ -527,14 +532,19 @@ class ListeningContext extends ChangeNotifier {
         return order == 0 ? a.compareTo(b) : order;
       });
 
-    YouTubeHomeShelf shelf(Iterable<int> order) => YouTubeHomeShelf(
-          title: context.rainy
-              ? 'Rainy day picks'
-              : context.highland
-                  ? 'Highland picks'
-                  : '${context.period} picks',
-          items: order.take(10).map((i) => pool[i]).toList(growable: false),
-        );
+    YouTubeHomeShelf shelf(Iterable<int> order) {
+      final items = order.take(10).map((i) => pool[i]).toList(growable: false);
+      // Check the actual picks after either local or remote ordering.
+      final supported = items.take(3).every((item) => matches[item.videoId]! > 0);
+      return YouTubeHomeShelf(
+        title: supported && context.rainy
+            ? 'Rainy day picks'
+            : supported && context.highland
+                ? 'Highland picks'
+                : '${context.period} picks',
+        items: items,
+      );
+    }
     final input = jsonEncode({
       'time': context.period,
       'day_of_week': context.now.weekday,

@@ -32,6 +32,8 @@ import 'playback_engine_config.dart';
 import 'recommendation_filter.dart';
 import 'disliked_tracks.dart';
 import 'session_discovery.dart';
+import 'soul/listening_memory.dart';
+import 'listening_context.dart';
 import 'list_autoplay_session.dart';
 import 'scrobble_service.dart';
 import 'usage_tracker.dart';
@@ -286,6 +288,11 @@ class PlayerManager extends ChangeNotifier {
     Map<String, dynamic>? listAutoPlay,
   })? _soulmateBackup;
   bool get isSoulmateGuest => _soulmateGuest;
+  final listeningMemory = ListeningMemory();
+  late final Future<void> listeningReady;
+  late final _listenObserver = ListenObserver(listeningMemory);
+  int? _listeningSession;
+  bool _learning = false, _disposed = false;
   // Explicit guest UI intents only; internal reconciliation uses dedicated
   // methods and never echoes commands back to the room.
   Future<void> Function(String action, {Song? song, Duration? position})? soulmateGuestCommand;
@@ -301,6 +308,8 @@ class PlayerManager extends ChangeNotifier {
       pinnedNext: Set<Song>.identity()..addAll(_pinnedNext),
       shuffleVisited: _shuffleCycle.snapshot(),
       origin: _origin, listAutoPlay: _listAutoPlay.snapshot(_queue));
+    listeningMemory.endSession();
+    _listenObserver.reset();
     _soulmateGuest = true;
     manualQuality.cancel();
     higherLossy.cancel();
@@ -626,8 +635,23 @@ class PlayerManager extends ChangeNotifier {
     return hidden;
   }
 
-  Song _manualItem(Song song) =>
-      _queue.contains(song) ? Song.fromJson(song.toJson()) : song;
+  Song _manualItem(Song song) {
+    // A manual choice replaces a matching suggestion, never an explicit repeat.
+    if (_autoPlayTracks.isNotEmpty) {
+      final key = recordingKey(song);
+      for (var i = _queue.length - 1; i > _currentIndex; i--) {
+        final item = _queue[i];
+        if (!_autoPlayTracks.contains(item) || _playedOrder.contains(item)) {
+          continue;
+        }
+        if (matchesLikedSong(item, song) || recordingKey(item) == key) {
+          _autoPlayTracks.remove(_queue.removeAt(i));
+        }
+      }
+    }
+    return _queue.contains(song) ? Song.fromJson(song.toJson()) : song;
+  }
+
   List<Song> get queue => List.unmodifiable(_queue);
   PlaybackOrigin? _origin;
   PlaybackOrigin? get origin => _origin;
@@ -787,6 +811,7 @@ class PlayerManager extends ChangeNotifier {
   Future<void> setPersonalizedRecommendations(bool enabled) async {
     final changed = _personalizedRecommendations != enabled;
     _personalizedRecommendations = enabled;
+    _listeningPolicy();
     if (!enabled) {
       _clearRadioMemory();
       if (changed) {
@@ -921,8 +946,70 @@ class PlayerManager extends ChangeNotifier {
     );
     AppPreferences.instance.addListener(_onPreferencesChanged);
     if (!kIsWeb) unawaited(_listenForInterruptions());
-    _loadLibraryData();
+    listeningReady = _loadLibraryData().then((_) => _initializeListening());
     YouTubeMusicAuth().addListener(_onYouTubeAuthChanged);
+  }
+
+  // The Soul tab is mounted lazily. Observe the existing player once,
+  // independent of tab visibility and outside the playback startup path.
+  Future<void> _initializeListening() async {
+    if (_disposed) return;
+    try {
+      await ListeningContext.instance.ready;
+      final prefs = await SharedPreferences.getInstance();
+      if (_disposed) return;
+      await listeningMemory.load(prefs);
+      if (_disposed) return;
+      _listeningSession = YouTubeMusicAuth().sessionRevision;
+      _learning = _personalizedRecommendations && ListeningContext.instance.enabled;
+      if (_learning) {
+        listeningMemory.retain({
+          for (final s in _history)
+            s.youtubeVideoId.isEmpty ? s.downloadVideoId : s.youtubeVideoId,
+        });
+      } else {
+        listeningMemory.clear();
+      }
+      ListeningContext.instance.addListener(_listeningPolicy);
+      _position.addListener(_sampleListening);
+      notifyListeners();
+    } catch (_) {
+      // Failure to load personal settings must not block playback.
+      _learning = false;
+    }
+  }
+
+  void _listeningPolicy() {
+    if (_listeningSession == null) return;
+    final session = YouTubeMusicAuth().sessionRevision;
+    final enabled = _personalizedRecommendations && ListeningContext.instance.enabled;
+    if (session == _listeningSession && enabled == _learning) return;
+    _listeningSession = session;
+    _learning = enabled;
+    _listenObserver.reset();
+    listeningMemory.clear();
+  }
+
+  void _sampleListening() {
+    if (!_learning) return;
+    final song = _currentSong;
+    if (_soulmateGuest || song == null || song.isLiveRadio || isWaitingToRetry ||
+        _playbackError != null || _isCrossfading || _audioInterruptions.isNotEmpty) {
+      _listenObserver.reset();
+      return;
+    }
+    final state = _audioPlayer.processingState;
+    _listenObserver.sample(
+      id: song.youtubeVideoId.isEmpty ? song.downloadVideoId : song.youtubeVideoId,
+      now: DateTime.now(),
+      position: _position.value,
+      duration: _duration,
+      healthy: _hasLoadedTrack && mediaPlaybackRequested && _isPlaying &&
+          !isBuffering && state == ProcessingState.ready,
+      ended: _hasLoadedTrack && state == ProcessingState.completed,
+      interrupted: _sought,
+      automatic: _autoPlayTracks.contains(song),
+    );
   }
 
   bool _lastPreferOriginalRecordings = AppPreferences.instance.preferOriginalRecordings;
@@ -942,6 +1029,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   void _onYouTubeAuthChanged() {
+    _listeningPolicy();
     _reconcileYouTubeLikesScope();
     if (YouTubeMusicAuth().isSignedIn) {
       unawaited(syncYouTubeLibrary());
@@ -1232,7 +1320,8 @@ class PlayerManager extends ChangeNotifier {
           _recordedListeningStart = true;
           UsageTracker().recordPlay(song);
         }
-        UsageTracker().setPlaying(audible, song: song);
+        UsageTracker().setPlaying(audible, song: _soulmateGuest ? null : song);
+        _sampleListening();
         if (state.processingState == ProcessingState.completed) {
           _handleTrackCompleted();
         }
@@ -1994,6 +2083,7 @@ class PlayerManager extends ChangeNotifier {
   }
 
   void _recordHistory(Song song) {
+    if (_soulmateGuest) return;
     _history.removeWhere((item) => _matchesSong(item, song));
     _history.insert(0, song);
     if (_history.length > _maxHistoryItems) {
@@ -2015,6 +2105,8 @@ class PlayerManager extends ChangeNotifier {
 
   void clearHistory() {
     _history.clear();
+    _listenObserver.reset();
+    listeningMemory.clear();
     UsageTracker().clearListeningDetails();
     _clearRadioMemory();
     _saveList(_historyKey, const []);
@@ -2168,12 +2260,13 @@ class PlayerManager extends ChangeNotifier {
       playSong(song);
       return;
     }
+    final item = _manualItem(song);
     // Append to the user's queue, ahead of any speculative radio tail.
     var insert = _queue.length;
     while (insert > _currentIndex + 1 && _autoPlayTracks.contains(_queue[insert - 1])) {
       insert--;
     }
-    _queue.insert(insert, _manualItem(song));
+    _queue.insert(insert, item);
     AnalyticsRuntime.instance.feature(AnalyticsFeature.queue, AnalyticsAction.use);
     unawaited(_savePlayback());
     notifyListeners();
@@ -2902,7 +2995,7 @@ class PlayerManager extends ChangeNotifier {
     }
     if (sameQueue && !steppingBack && !discardOutgoing &&
         retryAttempt == 0 && !reuseCurrent && _hasLoadedTrack &&
-        _currentSong != null && !_matchesSong(_currentSong!, song)) {
+        _currentSong != null && !identical(_currentSong, song)) {
       _playedOrder.add(_currentSong!);
       if (_playedOrder.length > 200) _playedOrder.removeAt(0);
     }
@@ -2922,7 +3015,14 @@ class PlayerManager extends ChangeNotifier {
                   : 'Up next';
     }
     if (queue != null && queue.isNotEmpty) {
-      if (!sameQueue) _queue = List<Song>.from(queue);
+      if (!sameQueue) {
+        // Queue navigation and list parking identify occurrences by object.
+        final seen = Set<Song>.identity();
+        _queue = [
+          for (final item in queue)
+            seen.add(item) ? item : Song.fromJson(item.toJson()),
+        ];
+      }
       _currentIndex = _queue.indexOf(song);
       if (_currentIndex == -1) _currentIndex = _queue.indexWhere((s) => _matchesSong(s, song));
       if (_currentIndex == -1) {
@@ -3299,7 +3399,7 @@ class PlayerManager extends ChangeNotifier {
           !_dataSaverMode) {
         unawaited(_cacheForCurrentSeek(song, variant, selected, request));
       }
-      if (!_recordedCurrentTrack) {
+      if (!_soulmateGuest && !_recordedCurrentTrack) {
         _recordedCurrentTrack = true;
         _recordHistory(song);
         unawaited(_scrobbleService.submitListen(song));
@@ -4011,6 +4111,11 @@ class PlayerManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    if (_listeningSession != null) {
+      ListeningContext.instance.removeListener(_listeningPolicy);
+      _position.removeListener(_sampleListening);
+    }
     _cancelPendingAutoPlay();
     _lyricsRequest++;
     _lyricsService.cancel();

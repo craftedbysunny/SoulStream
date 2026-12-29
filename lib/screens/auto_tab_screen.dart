@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart' show ProcessingState;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_haptics.dart';
 import '../services/app_preferences.dart';
@@ -11,7 +9,6 @@ import '../services/disliked_tracks.dart';
 import '../services/listening_context.dart';
 import '../services/player_manager.dart';
 import '../services/soul/catalog.dart';
-import '../services/soul/listening_memory.dart';
 import '../services/soul/ranking.dart';
 import '../services/soul/taste.dart';
 import '../services/weather_atmosphere.dart';
@@ -42,8 +39,7 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
   late final _listening = widget.listening ?? ListeningContext.instance;
   late final _atmosphere = widget.weather ?? WeatherAtmosphere.instance;
   final _auth = YouTubeMusicAuth();
-  final _memory = ListeningMemory();
-  late final _observer = ListenObserver(_memory);
+  late final _memory = _player.listeningMemory;
   late final _loader = SoulLoader(widget.fetch ?? SoulCatalog(YouTubeApiService()).fetch);
   var _page = const SoulPage({});
   var _moment = SoulMoment(DateTime.now());
@@ -66,7 +62,6 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _player.addListener(_playerChanged);
-    _player.positionListenable.addListener(_sample);
     _auth.addListener(_policy);
     _listening.addListener(_policy);
     AppPreferences.instance.addListener(_policy);
@@ -78,9 +73,8 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
 
   Future<void> _initialize() async {
     try {
-      await Future.wait([_listening.ready, DislikedTracks.instance.ready, _auth.ensureLoaded()]);
-      if (!mounted) return;
-      await _memory.load(await SharedPreferences.getInstance());
+      await Future.wait([_listening.ready, DislikedTracks.instance.ready,
+        _auth.ensureLoaded(), _player.listeningReady]);
     } catch (_) {
       // The platform may have no writable preference store.
     }
@@ -89,7 +83,6 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     _personal = _permitted;
     _original = AppPreferences.instance.preferOriginalRecordings;
     _preferences = _preferenceKey;
-    if (!_personal) _memory.clear();
     _ready = true;
     _visibility();
   }
@@ -119,7 +112,6 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     widget.active?.removeListener(_visibility);
     _player.removeListener(_playerChanged);
-    _player.positionListenable.removeListener(_sample);
     _auth.removeListener(_policy);
     _listening.removeListener(_policy);
     AppPreferences.instance.removeListener(_policy);
@@ -128,45 +120,15 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     super.dispose();
   }
 
-  // Observe the existing player. Never call a transport method, edit its
-  // queue or record the shared session as a guest's personal choice.
-  void _sample() {
-    if (!_ready || !_personal || !_permitted || _player.isSoulmateGuest) {
-      _observer.reset();
-      return;
-    }
-    final song = _player.currentSong;
-    if (song == null ||
-        song.isLiveRadio ||
-        _player.isWaitingToRetry ||
-        _player.playbackError != null ||
-        _player.isCrossfading) {
-      _observer.reset();
-      return;
-    }
-    final state = _player.audioPlayer.processingState;
-    _observer.sample(
-      id: songId(song),
-      now: DateTime.now(),
-      position: _player.positionListenable.value,
-      duration: _player.duration,
-      healthy: _player.isPlaying && !_player.isBuffering && state == ProcessingState.ready,
-      ended: state == ProcessingState.completed,
-    );
-  }
-
   void _playerChanged() {
     if (!_ready) return;
     if (_permitted != _personal) {
       _policy();
       return;
     }
-    _sample();
     if (!_personal) return;
     if (_hadHistory && _player.history.isEmpty) {
       _hadHistory = false;
-      _memory.clear();
-      _observer.reset();
       _invalidate(purge: true);
     }
   }
@@ -183,8 +145,6 @@ class _SoulTabScreenState extends State<SoulTabScreen> with WidgetsBindingObserv
     final original = AppPreferences.instance.preferOriginalRecordings;
     if (!identity && original == _original && _preferences == _preferenceKey) return;
     if (identity) {
-      _memory.clear();
-      _observer.reset();
       _hadHistory = false;
     }
     _personal = _permitted;

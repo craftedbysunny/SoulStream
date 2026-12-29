@@ -103,7 +103,8 @@ void main() {
     );
     expect(taste.seeds.first.item.videoId, b.videoId);
     expect(taste.habits['south'], 2);
-    expect(taste.languages['tamil'], greaterThan(taste.languages['assamese']!));
+    expect(taste.languages['tamil'], greaterThan(0));
+    expect(taste.languages, isNot(contains('assamese')), reason: 'An open is exposure only');
     expect(prefs.getString(ListeningMemory.storageKey), isNot(contains('South')));
     saved.retain({});
     expect(saved.completed(b.videoId), 0);

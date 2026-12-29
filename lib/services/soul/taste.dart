@@ -15,6 +15,21 @@ final validVideo = RegExp(r'^[\w-]{11}$');
 final _language = RegExp(
   r'\b(assamese|bengali|sylheti|hindi|english|punjabi|marathi|tamil|malayalam|telugu|gujarati|odia|kannada|bhojpuri|urdu|spanish|korean|japanese|french|german|portuguese|mandarin|arabic|nepali)\b',
 );
+// Only catalog labels, never a genre guess from names or device locale.
+final _genre = RegExp(
+  r'(?:^|[\[(])\s*(jazz|rock|indie rock|pop|synthpop|hip[ -]hop|rap|classical|folk|country|metal|blues|soul|reggae|techno|house|ambient|edm|electronic|r&b)\s*(?:$|[\])])',
+  caseSensitive: false,
+);
+String? genreOf(Song s) {
+  final labels = {
+    for (final field in [s.moodTag, s.album, s.title])
+      for (final match in _genre.allMatches(field))
+        if (field != s.title || match[0] != s.title)
+          match[1]!.toLowerCase().replaceAll('-', ' '),
+  };
+  return labels.length == 1 ? labels.single : null;
+}
+
 final _notMusic = RegExp(
   r'\b(reaction|interview|tutorial|trailer|podcast|(?:daily|weekly|monthly) (?:picks|mix|charts?|hits)|explained|fan edit|lyrics meaning|movie clips?|shorts|news|review|behind the scenes)\b',
   caseSensitive: false,
@@ -106,19 +121,21 @@ class SoulTaste {
       final completed = played.contains(id) ? memory.completed(id) : 0;
       final skipped = played.contains(id) ? memory.skipped(id) : 0;
       final inPeriod = played.contains(id) ? memory.completed(id, part) : 0;
-      final repeats = played.contains(id) ? ((count?.call(s) ?? 1) - 1).clamp(0, 4) : 0;
+      // Count starts only as an upper bound on distinct replay attempts.
+      // A restart, restored position or aborted load earns no positive credit.
+      final repeats = (math.min(completed, count?.call(s) ?? completed) - 1).clamp(0, 4);
       final weight =
           (liked.contains(id) ? 12 : 0) +
           (chosen.contains(id) ? 4 : 0) +
-          (played.contains(id) ? 1 : 0) +
+          (completed > 0 ? 1 : 0) +
           2 * repeats +
-          6 * math.min<int>(3, completed) -
-          6 * skipped;
+          6 * math.min<int>(3, completed);
       final keys = credits(s.artist);
       if (skipped > 0) {
         skipKeys.add(recordingKey(s));
         skipIds.add(id);
         penalties.update(keys.first, (v) => v + skipped, ifAbsent: () => skipped);
+        continue;
       }
       if (weight <= 0) continue;
       if (s.artistId.isNotEmpty) {
@@ -132,7 +149,8 @@ class SoulTaste {
       if (inPeriod > 0) _add(habits, keys.first, inPeriod);
       final language = languageOf(s);
       if (language != null) _add(languages, language, weight);
-      if (skipped > 0) continue;
+      final genre = genreOf(s);
+      if (genre != null) _add(genres, genre, weight);
       final v = YouTubeVideoItem(
         videoId: id,
         title: s.title,
@@ -148,12 +166,28 @@ class SoulTaste {
         seeds.add(TasteSeed(v, weight, inPeriod, liked.contains(id)));
       }
     }
+    final pair = memory.session;
+    String? sessionSeed;
+    if (pair.length == 2 && pair.first != pair.last) {
+      final first = tracks[pair.first], second = tracks[pair.last];
+      if (first != null && second != null &&
+          !pair.any(skipIds.contains) && recordingKey(first) != recordingKey(second) &&
+          credits(first.artist).first == credits(second.artist).first &&
+          (first.artistId.isEmpty || second.artistId.isEmpty || first.artistId == second.artistId)) {
+        sessionSeed = pair.first;
+        sessionLead = credits(first.artist).first;
+      }
+    }
     seeds.sort(
       (a, b) => (b.weight + math.min<int>(5, b.inPeriod * 2)).compareTo(
         a.weight + math.min<int>(5, a.inPeriod * 2),
       ),
     );
+    final active = seeds.indexWhere((seed) => seed.item.videoId == sessionSeed);
+    if (active > 0) seeds.insert(0, seeds.removeAt(active));
   }
+  String? sessionLead;
+  final genres = <String, int>{};
   final bool enabled;
   final preferred = <String>[];
   final seeds = <TasteSeed>[];

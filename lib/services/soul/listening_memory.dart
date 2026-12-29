@@ -20,6 +20,26 @@ enum DayPart {
 /// Only local counters for catalog recordings still in the user's history.
 /// No coordinates, timestamps, audio, identifiers from analytics or account data.
 class ListeningMemory {
+  ListeningMemory({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
+  final DateTime Function() _now;
+
+  // Only a consecutive pair can steer a session. Never serialize this window.
+  final _session = <String>[];
+  DateTime? _lastFinish;
+  List<String> get session {
+    final at = _lastFinish;
+    if (at != null) {
+      final age = _now().difference(at);
+      if (age.isNegative || age >= const Duration(minutes: 30)) endSession();
+    }
+    return List.unmodifiable(_session);
+  }
+
+  void endSession() {
+    _session.clear();
+    _lastFinish = null;
+  }
+
   static const storageKey = 'soul_listens_v1';
   final _counts = <String, List<int>>{};
   SharedPreferences? _prefs;
@@ -36,6 +56,8 @@ class ListeningMemory {
   int skipped(String id) => _counts[id]?.last ?? 0;
 
   Future<void> load(SharedPreferences prefs) async {
+    endSession();
+    _counts.clear();
     _prefs = prefs;
     try {
       final data = jsonDecode(prefs.getString(storageKey) ?? '{}') as Map;
@@ -66,12 +88,14 @@ class ListeningMemory {
   }
 
   void clear() {
+    endSession();
     _counts.clear();
     _revision++;
     unawaited(_write());
   }
 
   void retain(Set<String> history) {
+    _session.removeWhere((id) => !history.contains(id));
     final length = _counts.length;
     _counts.removeWhere((id, _) => !history.contains(id));
     if (length != _counts.length) {
@@ -84,9 +108,13 @@ class ListeningMemory {
     if (id.isEmpty) return;
     final row = _counts.remove(id) ?? [0, 0, 0, 0, 0];
     if (completed) {
+      if (session.length == 2) _session.removeLast();
+      _session.insert(0, id);
+      _lastFinish = _now();
       row[part.index] = (row[part.index] + 1).clamp(0, 20);
       row[4] = 0;
     } else {
+      endSession();
       row[4] = (row[4] + 1).clamp(0, 3);
     }
     _counts[id] = row;
@@ -120,6 +148,7 @@ class ListenObserver {
     required bool healthy,
     bool ended = false,
     bool interrupted = false,
+    bool automatic = false,
   }) {
     final ms = position.inMilliseconds;
     if (_id != id || (_finished && ms < 1500 && healthy)) {
@@ -155,7 +184,8 @@ class ListenObserver {
         _played >= _duration * .88 &&
         (ended || (healthy && ms >= _duration - 750)) &&
         ms >= _duration - 1500) {
-      memory.record(id, _part, completed: true);
+      // Passive radio consumption alone must not generate the next seeds.
+      if (!automatic) memory.record(id, _part, completed: true);
       _finished = true;
     }
   }

@@ -184,6 +184,23 @@ void main() {
     expect(context.geminiActivity.value.exchanges.single.reply, isNull);
   });
 
+  test('Train and Olive are not rain or highland cues on Home', () async {
+    SharedPreferences.setMockInitialValues({'listening_context_enabled': true});
+    final context = ListeningContext(backendUrl: '', locationPermissionCheck: () async => false);
+    addTearDown(context.dispose);
+    await context.ready;
+    for (final rainy in [true, false]) {
+      final result = await context.recommend([
+        YouTubeVideoItem(videoId: 'fixture0600', title: rainy ? 'Train' : 'Olive',
+            channelTitle: 'Fixture', thumbnailUrl: ''),
+      ], [], situation: ListeningSituation(
+        now: DateTime(2026, 12, 3, 19), output: 'Speaker', powerSaver: true,
+        weather: rainy ? 'Rain' : null, highland: !rainy,
+      ));
+      expect(result?.title, 'Evening picks');
+    }
+  });
+
   test('Auto Moods uses weather and favors unseen songs in Battery Saver',
       () async {
     SharedPreferences.setMockInitialValues({'listening_context_enabled': true});

@@ -3,6 +3,7 @@ import 'ai_catalog_policy.dart';
 import 'app_preferences.dart';
 import 'original_recording_policy.dart';
 import 'disliked_tracks.dart';
+import 'session_discovery.dart' show credits, recordingKey, sharesCredit;
 import 'youtube_api_service.dart';
 
 /// Filters candidate recommendations at entry for Quick Picks,
@@ -83,8 +84,20 @@ class RecommendationFilter {
     ];
   }
 
+  static List<YouTubeVideoItem> _filterVideos(
+    Iterable<YouTubeVideoItem> items,
+    bool Function(YouTubeVideoItem) eligible,
+  ) {
+    final ranked = _preferEvidence(items.where(eligible), _videoEvidence);
+    // A later provider row may have disclosed synthetic audio for an earlier ID.
+    final seen = <String>{};
+    ranked.removeWhere((item) =>
+        AiCatalogPolicy.blocksId(item.videoId) || !seen.add(item.videoId));
+    return ranked;
+  }
+
   static List<YouTubeVideoItem> filterAutomaticVideos(Iterable<YouTubeVideoItem> items) =>
-      _preferEvidence(items.where(allowsAutomaticVideo), _videoEvidence);
+      _filterVideos(items, allowsAutomaticVideo);
 
   static bool isEligibleVideo(YouTubeVideoItem item) {
     if (item.videoId.trim().isEmpty || item.title.trim().isEmpty ||
@@ -102,7 +115,7 @@ class RecommendationFilter {
   }
 
   static List<YouTubeVideoItem> filterVideos(Iterable<YouTubeVideoItem> items) {
-    return _preferEvidence(items.where(isEligibleVideo), _videoEvidence);
+    return _filterVideos(items, isEligibleVideo);
   }
 
   /// Fall back to the music catalog if a radio mix has no eligible new songs.
@@ -118,11 +131,12 @@ class RecommendationFilter {
       bool catalogFallback = false,
     }) async {
       try {
-        final seen = <String>{};
+        final seen = <String>{if (seed != null) recordingKey(seed)};
         final eligible = filterVideos(await fetch())
-            .where((item) => !isQueued(item) && seen.add(item.videoId))
+            .where((item) => !isQueued(item))
             .toList(growable: false);
-        if (seed == null) return eligible;
+        bool unique(YouTubeVideoItem item) => seen.add(recordingKey(item.toSong()));
+        if (seed == null) return eligible.where(unique).toList(growable: false);
         final seedLanguage = _languageHint('${seed.title} ${seed.album}');
         final ranked = <(int, int, YouTubeVideoItem)>[];
         for (var index = 0; index < eligible.length; index++) {
@@ -141,7 +155,7 @@ class RecommendationFilter {
         if (!keepRadioOrder || catalogFallback) {
           ranked.sort((a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : b.$1.compareTo(a.$1));
         }
-        return ranked.map((entry) => entry.$3).toList(growable: false);
+        return ranked.map((entry) => entry.$3).where(unique).toList(growable: false);
       } catch (_) {
         return const [];
       }
@@ -156,18 +170,12 @@ class RecommendationFilter {
   }
 
   static int _seedAffinity(Song seed, YouTubeVideoItem item) {
-    final sameArtist = (seed.artistId.isNotEmpty && seed.artistId == item.artistId) ||
-        _artistCredits(seed.artist).intersection(_artistCredits(item.channelTitle)).isNotEmpty;
+    final sameArtist = sharesCredit(
+      seed.artistId, credits(seed.artist), item.artistId, credits(item.channelTitle),
+    );
     final sameAlbumId = seed.albumId.isNotEmpty && seed.albumId == item.albumId;
     return (sameArtist ? 2 : 0) + (sameAlbumId ? 3 : 0);
   }
-
-  static Set<String> _artistCredits(String label) => label.toLowerCase()
-      .split(RegExp(r'\s*(?:[,;&]|\bfeat\.?\s+|\bft\.?\s+)\s*'))
-      .map((name) => name.replaceFirst(RegExp(r'\s*[-–]\s*topic$'), '').trim())
-      .where((name) => name.isNotEmpty &&
-          !const {'unknown', 'unknown artist', 'youtube music', 'various artists'}.contains(name))
-      .toSet();
 
   static final _explicitLanguage = RegExp(
     r'\b(bhojpuri|hindi|punjabi|malayalam|tamil|telugu|kannada|bengali|gujarati|marathi|spanish|korean|japanese|english)\b',

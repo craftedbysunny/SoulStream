@@ -2,6 +2,7 @@ import '../models/song.dart';
 import 'ai_catalog_policy.dart';
 import 'recommendation_filter.dart';
 import 'session_discovery.dart' as music;
+import 'soul/listening_memory.dart';
 import 'youtube_api_service.dart';
 
 enum HomeMood {
@@ -86,11 +87,17 @@ class HomeEvidence {
     Iterable<Song> favorites = const [],
     Iterable<Song> searches = const [],
     Iterable<Song> history = const [],
+    ListeningMemory? memory,
     Iterable<YouTubeVideoItem> related = const [],
     Iterable<YouTubeVideoItem> personalized = const [],
   }) {
-    for (final s in history.take(100)) {
-      _remember(s, 1);
+    for (final s in history.take(160)) {
+      final id = s.youtubeVideoId.isEmpty ? s.downloadVideoId : s.youtubeVideoId;
+      if (memory != null && memory.skipped(id) > 0) {
+        _skips.add(id);
+        _skipKeys.add(music.recordingKey(s));
+      }
+      _remember(s, (memory?.completed(id) ?? 0).clamp(0, 3));
     }
     for (final s in searches.take(10)) {
       _remember(s, 4);
@@ -106,6 +113,17 @@ class HomeEvidence {
     }
   }
 
+  final _skips = <String>{}, _skipKeys = <String>{};
+  bool skipped(YouTubeVideoItem item) => _skips.contains(item.videoId) ||
+      (_skipKeys.isNotEmpty && _skipKeys.contains(music.recordingKey(item.toSong())));
+
+  final _leadIds = <String, Set<String>>{};
+  bool conflictingLead(YouTubeVideoItem item) {
+    if (item.artistId.isEmpty || _leadIds.isEmpty) return false;
+    final ids = _leadIds[music.credits(item.channelTitle).firstOrNull];
+    return ids != null && !ids.contains(item.artistId);
+  }
+
   final _weights = <String, int>{};
   final _known = <String>{};
   final _source = <String, int>{};
@@ -113,7 +131,15 @@ class HomeEvidence {
   void _remember(Song s, int weight) {
     if (!s.isYouTubeMusic || !AiCatalogPolicy.allowsSong(s)) return;
     _known.add(s.youtubeVideoId);
-    for (final artist in music.credits(s.artist)) {
+    if (weight == 0 || _skips.contains(s.youtubeVideoId) ||
+        !RecommendationFilter.allowsAutomaticSong(s)) {
+      return;
+    }
+    final names = music.credits(s.artist);
+    if (names.isNotEmpty && s.artistId.isNotEmpty) {
+      _leadIds.putIfAbsent(names.first, () => {}).add(s.artistId);
+    }
+    for (final artist in names) {
       _weights[artist] = ((_weights[artist] ?? 0) + weight).clamp(0, 10);
     }
   }
@@ -215,6 +241,10 @@ List<Song> homeRecommendations(
       if (i >= group.length) continue;
       final start = rotation * (group.length ~/ 3 + 1);
       final item = group[(start + i) % group.length];
+      if (AiCatalogPolicy.blocksId(item.videoId) ||
+          (evidence != null && (evidence.skipped(item) || evidence.conflictingLead(item)))) {
+        continue;
+      }
       final id = item.videoId.trim();
       final title = music.recordingTitle(item.title);
       if (id.isEmpty || title.isEmpty || !ids.add(id)) continue;

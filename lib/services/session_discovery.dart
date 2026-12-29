@@ -1,13 +1,16 @@
 import 'dart:math' as math;
 
 import '../models/song.dart';
+import 'liked_song_identity.dart';
 
 final _spaces = RegExp(r'\s+');
 final _topic = RegExp(r'\s*[-–—]\s*topic$');
+final _vevo = RegExp(r'vevo$');
 final _contributors = RegExp(r'\s*(?:[,;]|\bfeat\.?\s+|\bft\.?\s+|\s+&\s+)\s*');
 final _upload = RegExp(
   r'\s*(?:[\[(]|[-–—|])\s*(?:(?:official|full)\s+)?'
-  r'(?:music video|audio|video|lyric video|lyrics|lyrical video)\s*[\])]?\s*$',
+  r'(?:music video|audio|video|lyrics? video|lyrics?|lyrical video|visuali[sz]er)'
+  r'\s*[\])]?(?:\s*[\[(](?:hd|4k)[\])])?$',
 );
 
 String artistName(String value) {
@@ -16,6 +19,7 @@ String artistName(String value) {
       .replaceAll(_spaces, ' ')
       .trim()
       .replaceFirst(_topic, '')
+      .replaceFirst(_vevo, '')
       .trim();
   return const {
         'unknown',
@@ -34,6 +38,18 @@ List<String> credits(String artist) =>
         .map(artistName)
         .where((name) => name.isNotEmpty)
         .toList(growable: false);
+
+// Catalog IDs identify the first credit only. A guest may legitimately
+// match another recording's lead even when the two lead IDs differ.
+final _catalogId = RegExp(r'^[\w-]+$');
+bool sharesCredit(String aId, List<String> a, String bId, List<String> b) {
+  if (aId.isNotEmpty && aId == bId) return true;
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a.first == b.first && _catalogId.hasMatch(aId) && _catalogId.hasMatch(bId)) {
+    return a.skip(1).any(b.contains);
+  }
+  return a.any(b.contains);
+}
 
 String recordingTitle(String raw) => raw
     .trim()
@@ -75,8 +91,7 @@ class _Track {
   late final key = recordingKey(song);
 
   bool sharesArtist(_Track other) =>
-      (song.artistId.isNotEmpty && song.artistId == other.song.artistId) ||
-      artists.any(other.artists.contains);
+      sharesCredit(song.artistId, artists, other.song.artistId, other.artists);
 
   bool sameAlbum(_Track other) =>
       song.albumId.isNotEmpty && song.albumId == other.song.albumId;
@@ -150,10 +165,10 @@ class SessionDiscovery {
         .expand((song) => credits(song.artist))
         .toSet();
     final used = {recordingKey(seed), ...exclude.map(recordingKey)};
-    final ids = {seed.id};
+    final ids = {likedSongIdentity(seed), ...exclude.map(likedSongIdentity)};
     final pool = <_Track>[];
     for (final song in candidates.take(48)) {
-      if (ids.add(song.id) && used.add(recordingKey(song))) {
+      if (ids.add(likedSongIdentity(song)) && used.add(recordingKey(song))) {
         pool.add(_Track(song, pool.length));
       }
     }

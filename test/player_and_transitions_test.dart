@@ -36,6 +36,7 @@ import 'package:soulstream/services/app_preferences.dart';
 import 'package:soulstream/services/download_service.dart';
 import 'package:soulstream/services/disliked_tracks.dart';
 import 'package:soulstream/services/lyrics_service.dart';
+import 'package:soulstream/services/soul/listening_memory.dart';
 import 'package:soulstream/services/analytics_consent.dart';
 import 'package:soulstream/services/playback_cache.dart';
 import 'package:soulstream/services/player_manager.dart';
@@ -3723,6 +3724,177 @@ void main() {
         }
       }, () => MockClient((_) async => http.Response('', 404)));
     }
+
+    group('Continuation contract', () {
+      const radio = [
+        YouTubeVideoItem(
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Never Gonna Give You Up',
+          channelTitle: 'Rick Astley',
+          album: 'Whenever You Need Somebody',
+          thumbnailUrl: '',
+        ),
+      ];
+
+      Future<Completer<List<YouTubeVideoItem>>> delayedRadio(
+        PlayerManager player,
+      ) async {
+        final reply = Completer<List<YouTubeVideoItem>>();
+        player.autoPlayMixLoaderForTesting = (_) => reply.future;
+        await player.playQueueItem(1);
+        player.setAutoPlayMix(true);
+        expect(player.isFindingAutoPlay, isTrue);
+        return reply;
+      }
+
+      for (final add in ['Play next', 'Add to queue']) {
+        test('$add replaces only an upcoming automatic copy', () async {
+          await withFixture((player, handler) async {
+            final reply = await delayedRadio(player);
+            reply.complete(radio);
+            await _waitForBridge(() => !player.isFindingAutoPlay, 'radio ready');
+            final selected = radio.single.toSong();
+            expect(player.queue.last.id, selected.id);
+            if (add == 'Play next') {
+              player.playNextInQueue(selected);
+            } else {
+              player.addToQueue(selected);
+            }
+            expect(player.queue, [first, second, selected]);
+            player.addToQueue(selected);
+            player.setAutoPlayMix(false);
+            expect(player.queue.map((s) => s.id), [
+              first.id, second.id, selected.id, selected.id,
+            ], reason: 'explicit repeats are intentional');
+          });
+        });
+      }
+
+      test('completion reaches both repeated list rows and the next recording', () async {
+        await withFixture((player, handler) async {
+          await player.playSong(first, queue: [first, first, second]);
+          final before = mediaLoads;
+          completeNativeTrack();
+          await _waitForBridge(
+            () => mediaLoads > before && player.audioPlayer.playing,
+            'second occurrence',
+          );
+          expect(player.currentIndex, 1);
+          expect(player.currentSong?.id, first.id);
+          completeNativeTrack();
+          await _waitForBridge(
+            () => player.currentIndex == 2 && player.audioPlayer.playing,
+            'next recording',
+          );
+          expect(player.currentSong, second);
+        });
+      });
+
+      test('completion at an empty tail with AutoPlay off stays idle', () async {
+        await withFixture((player, handler) async {
+          await player.playQueueItem(1);
+          final before = mediaLoads;
+          completeNativeTrack();
+          await _waitForBridge(() => !player.mediaPlaybackRequested, 'ended');
+          expect(player.currentSong, second);
+          expect(mediaLoads, before);
+          expect(player.audioPlayer.playing, isFalse);
+        });
+      });
+
+    });
+
+    test('a real position stream teaches a finish without mounting Soul', () async {
+      await withFixture((player, handler) async {
+        await player.listeningReady;
+        const item = YouTubeVideoItem(
+          videoId: 'HyHNuVaZJ-k',
+          title: 'Feel Good Inc.',
+          channelTitle: 'Gorillaz',
+          album: 'Demon Days',
+          thumbnailUrl: '',
+        );
+        final previousDuration = durationUs;
+        try {
+          durationUs = 60000000;
+          await player.playSong(item.toSong());
+          await _waitForBridge(() => player.isPlaying, 'playing');
+          expect(player.listeningMemory.completed(item.videoId), 0);
+          for (var second = 2; second <= 60; second += 2) {
+            lastNativeEvents!.success(<String, dynamic>{
+              'processingState': 3,
+              'updateTime': DateTime.now().millisecondsSinceEpoch,
+              'updatePosition': second * 1000000,
+              'bufferedPosition': durationUs,
+              'duration': durationUs,
+              'icyMetadata': null,
+              'currentIndex': 0,
+              'androidAudioSessionId': 0,
+            });
+            await _waitForBridge(
+                () => player.positionListenable.value.inSeconds >= second, 'traversal');
+          }
+          expect(player.listeningMemory.completed(item.videoId), 1);
+          player.clearHistory();
+          expect(player.listeningMemory.completed(item.videoId), 0);
+          expect(player.listeningMemory.session, isEmpty);
+        } finally {
+          durationUs = previousDuration;
+        }
+      });
+    });
+
+    test('opt-out clears learning even when the Soul tab was never mounted', () async {
+      await withFixture((player, handler) async {
+        await player.listeningReady;
+        final memory = player.listeningMemory;
+        memory.record('HyHNuVaZJ-k', DayPart.evening, completed: true);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.containsKey(ListeningMemory.storageKey), isTrue);
+        await player.setPersonalizedRecommendations(false);
+        expect(memory.completed('HyHNuVaZJ-k'), 0);
+        expect(memory.session, isEmpty);
+        expect(prefs.containsKey(ListeningMemory.storageKey), isFalse);
+      });
+    });
+
+    test('guest playback and restoring the host queue leave personal counts alone', () async {
+      await withFixture((player, handler) async {
+        const item = YouTubeVideoItem(
+          videoId: 'HyHNuVaZJ-k',
+          title: 'Feel Good Inc.',
+          channelTitle: 'Gorillaz',
+          album: 'Demon Days',
+          thumbnailUrl: '',
+        );
+        final guest = item.toSong();
+        final history = player.history.map((s) => s.id).toList();
+        final plays = player.playCountFor(first);
+        await player.beginSoulmateGuest();
+        await player.loadSoulmateGuestTrack(guest, Duration.zero);
+        await player.resumeSoulmateGuest();
+        await _waitForBridge(() => player.audioPlayer.playing, 'guest play');
+        await player.leaveSoulmateGuest();
+        expect(player.queue, items);
+        expect(player.currentSong, first);
+        expect(player.mediaPlaybackRequested, isFalse);
+        expect(player.history.map((s) => s.id), history);
+        expect(player.playCountFor(first), plays);
+        expect(player.playCountFor(guest), 0);
+      });
+    });
+
+    test('Previous steps back one occurrence between identical rows', () async {
+      await withFixture((player, handler) async {
+        await player.playSong(first, queue: [first, second, second]);
+        await handler.skipToNext();
+        await handler.skipToNext();
+        expect(player.currentIndex, 2);
+        await handler.skipToPrevious();
+        expect(player.currentIndex, 1);
+        expect(player.currentSong?.id, second.id);
+      });
+    });
 
     test(
         'armed local startup diagnostic records only synthetic selection timing proxy',
