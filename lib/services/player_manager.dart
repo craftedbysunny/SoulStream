@@ -3063,7 +3063,7 @@ class PlayerManager extends ChangeNotifier {
     _invalidateOriginalAutoMix();
     if (originalAutoMixPlan != null &&
         (!_originalAutoMixAllowed || originalRenderedStart == null)) {
-      unawaited(_originalAutoMix.discard(originalAutoMixPlan!));
+      unawaited(_originalAutoMix.discard(originalAutoMixPlan));
       originalAutoMixPlan = null;
     }
     final previousOriginalMix = _activeOriginalAutoMix;
@@ -3277,7 +3277,7 @@ class PlayerManager extends ChangeNotifier {
           // online selections retain their normal source fallback, without
           // deleting or relabeling a user's saved file.
           if (originalAutoMixPlan != null) {
-            final failed = originalAutoMixPlan!;
+            final failed = originalAutoMixPlan;
             originalAutoMixPlan = null;
             _activeOriginalAutoMix = null;
             unawaited(_originalAutoMix.discard(failed));
