@@ -362,7 +362,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     duration: const Duration(milliseconds: 440),
   )
     ..addListener(_onPlayerExpandTick)
-    ..addStatusListener((_) => _syncAtmosphereSurface());
+    ..addStatusListener(_onPlayerExpandStatus);
 
   bool _playerExpanded = false;
   final _automaticUpdatePrompt = AutomaticAppUpdatePrompt();
@@ -429,14 +429,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       _playerExpanded = expanded;
       if (expanded) AnalyticsRuntime.instance.feature(AnalyticsFeature.player, AnalyticsAction.open);
       _syncAtmosphereSurface();
-      if (!kIsWeb) {
-        if (expanded && AppPreferences.instance.hideStatusBarInPlayer) {
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-        } else if (!expanded) {
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        }
-      }
       if (mounted) setState(() {});
+    }
+  }
+
+  void _onPlayerExpandStatus(AnimationStatus status) {
+    _syncAtmosphereSurface();
+    // Do not change viewport insets halfway through a player morph.
+    if (kIsWeb) return;
+    if (status == AnimationStatus.completed &&
+        AppPreferences.instance.hideStatusBarInPlayer) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else if (status == AnimationStatus.dismissed) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
   }
 
@@ -474,6 +479,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     atmosphere.setOverlayPaused(
       _tabDragTarget != null || _tabPortalCtrl.isAnimating ||
           _playerExpandCtrl.isAnimating ||
+          _playerExpandCtrl.value > .002 ||
           _playerExpanded ||
           _searchOpen,
     );
@@ -1185,7 +1191,9 @@ class _DimensionalTabDeck extends StatelessWidget {
             opacity: opacity,
             child: RepaintBoundary(
               child: TickerMode(
-                enabled: visible && !paused,
+                // Both planes can be visible during a swipe/portal, but only
+                // the settled current tab may run its decorative tickers.
+                enabled: isIncoming && !paused && !transitioning && slideProgress == null,
                 child: children[index],
               ),
             ),

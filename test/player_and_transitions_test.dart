@@ -1543,6 +1543,7 @@ void main() {
     addTearDown(meaningService.dispose);
     addTearDown(() async {
       panel.dispose();
+      await LyricsDisplayOptions.instance.setEnglishMeaning(false);
       SharedPreferences.setMockInitialValues({});
       await LyricsSourcesConfig.instance.init();
       await AppPreferences.instance.init();
@@ -1660,11 +1661,8 @@ void main() {
       expect(find.text('अर्ज़ किया है', findRichText: true), findsOneWidget);
       expect(find.text('Synthetic English meaning'), findsOneWidget);
       if (!ReferenceLyricsView.supports(style)) {
-        expect(
-            find.text('Next line'),
-            style == LyricsStyle.solsticeKinetic
-                ? findsNothing
-                : findsOneWidget);
+        // The verified kinetic layout now retains adjacent context rows.
+        expect(find.text('Next line'), findsOneWidget);
       }
       if (style == LyricsStyle.stacked) {
         expect(find.text('Opening'), findsNothing);
@@ -2036,6 +2034,7 @@ void main() {
       await LyricsSourcesConfig.instance.init();
       await AppPreferences.instance.init();
       LyricsService.clearCache();
+      await LyricsDisplayOptions.instance.setEnglishMeaning(false);
       final player = PlayerManager();
       final panel = ValueNotifier(false);
       addTearDown(panel.dispose);
@@ -2167,6 +2166,13 @@ void main() {
       final homeElementBefore =
           tester.element(find.byType(IndiaMusicScreen, skipOffstage: false));
 
+      bool tabTicker(int i) => tester.widget<TickerMode>(find.descendant(
+        of: find.byKey(ValueKey('tab_layer_$i'), skipOffstage: false),
+        matching: find.byType(TickerMode, skipOffstage: false),
+      ).first).enabled;
+      const tabIndex = {'Home': 0, 'Explore': 1, 'Soul': 2, 'Library': 3, 'Account': 4};
+      expect([for (var i = 0; i < 5; i++) tabTicker(i)], [true, false, false, false, false]);
+
       // Switch across adjacent and non-adjacent tabs:
       // Home -> Account -> Explore -> Library -> Soul -> Home
       for (final label in ['Account', 'Explore', 'Library', 'Soul', 'Home']) {
@@ -2176,6 +2182,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
+        expect([for (var i = 0; i < 5; i++) tabTicker(i)],
+            [for (var i = 0; i < 5; i++) i == tabIndex[label]]);
       }
 
       expect(scans, isEmpty,
@@ -2189,6 +2197,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 180));
       expect(find.byType(IndiaMusicScreen), findsOneWidget);
       expect(find.byType(IndiaExploreScreen), findsOneWidget);
+      expect([for (var i = 0; i < 5; i++) tabTicker(i)], [false, false, false, false, false]);
       await drag.moveBy(const Offset(-220, 0));
       await drag.up();
       await tester.pump();
@@ -2393,6 +2402,28 @@ void main() {
             );
           }
           if (request.url.path == '/youtubei/v1/player') {
+            // The production client is deliberately shared. Route each
+            // synthetic case by recording ID instead of recycling the first fixture.
+            final id = jsonDecode(request.body)['videoId'];
+            if (id == 'synthetic01') {
+              return http.Response(jsonEncode({
+                'playabilityStatus': {'status': 'OK'},
+                'videoDetails': {'videoId': 'synthetic02'},
+                'streamingData': {'hlsManifestUrl': 'https://manifest.googlevideo.com/wrong.m3u8'},
+              }), 200);
+            }
+            if (id == 'directOnly11') {
+              return http.Response(jsonEncode({
+                'playabilityStatus': {'status': 'OK'},
+                'videoDetails': {'videoId': id},
+                'streamingData': {'adaptiveFormats': [
+                  {'itag': 139, 'mimeType': 'audio/mp4; codecs="mp4a.40.5"',
+                    'averageBitrate': 48000, 'url': 'https://rr1---sn-test.googlevideo.com/videoplayback?itag=139'},
+                  {'itag': 251, 'mimeType': 'audio/webm; codecs="opus"',
+                    'averageBitrate': 160000, 'url': 'https://rr1---sn-test.googlevideo.com/videoplayback?itag=251'},
+                ]},
+              }), 200);
+            }
             playerCalls++;
             if (playerCalls == 1 &&
                 request.headers['X-Goog-Visitor-Id'] !=

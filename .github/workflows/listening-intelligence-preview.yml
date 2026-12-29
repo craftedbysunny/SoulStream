@@ -29,7 +29,9 @@ jobs:
           set -euo pipefail
           mapfile -t tests < <(find test -type f -name '*_test.dart' ! -name 'youtube_stream_test.dart' | sort)
           test "${#tests[@]}" -gt 0
-          flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true "${tests[@]}"
+          kotlinc android/app/src/main/kotlin/com/soulstream/app/LyricsLanguagePolicy.kt test/native/lyrics_language_policy_check.kt -include-runtime -d "$RUNNER_TEMP/lyrics-language-policy.jar"
+          java -jar "$RUNNER_TEMP/lyrics-language-policy.jar"
+          flutter test --no-pub --reporter expanded --dart-define=SOULSTREAM_OFFICIAL_RELEASE=true --dart-define=SOULSTREAM_LYRICS_LOCAL_TRANSLATION_READY=true "${tests[@]}"
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

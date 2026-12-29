@@ -158,6 +158,26 @@ void main() {
     service.dispose();
   });
 
+  test('non-English script cannot be displayed as English meaning', () async {
+    const source = 'आज मौसम अच्छा है।';
+    const lyrics = LyricsResult(isSynced: true, syncedLines: [
+      LyricLine(timestamp: Duration(seconds: 1), text: source),
+    ]);
+    final service = LyricsMeaningService(
+        supported: true,
+        cancel: () {},
+        translate: (_) async => {
+              'status': 'ok',
+              'sourceLanguage': 'hi',
+              'lines': ['आज मौसम अच्छा नहीं है।'],
+            });
+    service.use(lyrics, true);
+    await Future<void>.delayed(Duration.zero);
+    expect(service.meaningFor(lyrics, source), isNull);
+    expect(service.failureFor(lyrics)?.code, 'TRANSLATION_FAILED');
+    service.dispose();
+  });
+
   test(
       'native progress is ticket guarded; explicit override does not reuse Auto cache',
       () async {

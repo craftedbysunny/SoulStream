@@ -11,6 +11,15 @@ const localLyricsTranslationReady = bool.fromEnvironment(
 
 enum LyricsMeaningStatus { idle, loading, ready, alreadyEnglish, unavailable }
 
+// Translation targets English; text in another script must never be shown as
+// an English meaning. Latin script alone is not proof of semantic accuracy.
+final _meaningLetter = RegExp(r'\p{L}', unicode: true);
+final _latinMeaningLetter = RegExp(r'^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]$');
+bool _englishScript(String text) {
+  final letters = _meaningLetter.allMatches(text);
+  return letters.isNotEmpty && letters.every((m) => _latinMeaningLetter.hasMatch(m.group(0)!));
+}
+
 /// Formatting changes are not translation. In particular ML Kit can return
 /// title-cased Romanized Hindi when the Hindi model cannot interpret Latin
 /// input. Ignore only case, whitespace and punctuation, preserving letters,
@@ -191,6 +200,8 @@ class LyricsMeaningService extends ChangeNotifier {
           _selfTestStage = selection == LyricsDiagnosticSample.romanizedHindi
               ? 'Failed: UNCHANGED — Roman Hindi was reformatted, not translated'
               : 'Failed: UNCHANGED — no English meaning';
+        } else if (!_englishScript(output)) {
+          _selfTestStage = 'Failed: NON_ENGLISH — no English meaning';
         } else {
           _selfTestStage = 'Inference returned (review wording)';
           _selfTestResult = output;
@@ -604,12 +615,16 @@ class LyricsMeaningService extends ChangeNotifier {
         } else {
           final entries = <String, String>{
             for (int i = 0; i < lines.length; i++)
-              if (!_sameTranslationContent(lines[i], translated[i] as String))
+              if (_englishScript(translated[i] as String) &&
+                  !_sameTranslationContent(lines[i], translated[i] as String))
                 lines[i]: (translated[i] as String).trim()
           };
           // Unchanged input is not a verified English meaning.
           if (entries.isEmpty) {
-            _unavailable('UNCHANGED',
+            final changedButNotEnglish = List.generate(lines.length, (i) => i).any((i) =>
+                !_sameTranslationContent(lines[i], translated[i] as String) &&
+                !_englishScript(translated[i] as String));
+            _unavailable(changedButNotEnglish ? 'TRANSLATION_FAILED' : 'UNCHANGED',
                 romanizedHindi: _sourceLanguage == 'hi' &&
                     lines.any((line) =>
                         RegExp(r'[A-Za-z]').hasMatch(line) &&

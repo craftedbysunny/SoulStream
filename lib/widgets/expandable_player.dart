@@ -438,15 +438,23 @@ class _ExpandableMusicPlayerState extends State<ExpandableMusicPlayer> {
                                           ),
                                         ),
 
-                                      if (edgeToEdgeCover && t > .3)
+                                      if (edgeToEdgeCover)
                                         Positioned.fill(
                                             child: IgnorePointer(
-                                                child: Opacity(
-                                          opacity: .42 * artMaskAlpha,
-                                          child: ImageFiltered(
-                                            imageFilter: ImageFilter.blur(
-                                                sigmaX: 38, sigmaY: 38),
-                                            child: _MorphingArtwork(song: song),
+                                                child: AnimatedOpacity(
+                                          // Never rasterize a screen-sized live blur
+                                          // while the player is moving. Fade the
+                                          // same final look in once the morph settles.
+                                          duration: t >= .999
+                                              ? const Duration(milliseconds: 160)
+                                              : Duration.zero,
+                                          opacity: t >= .999 ? .42 * artMaskAlpha : 0,
+                                          child: RepaintBoundary(
+                                            child: ImageFiltered(
+                                              imageFilter: ImageFilter.blur(
+                                                  sigmaX: 38, sigmaY: 38),
+                                              child: _MorphingArtwork(song: song),
+                                            ),
                                           ),
                                         ))),
                                       Positioned(
@@ -559,7 +567,7 @@ class _ExpandableMusicPlayerState extends State<ExpandableMusicPlayer> {
                                         child: Offstage(
                                           offstage: t <= 0.002,
                                           child: TickerMode(
-                                            enabled: t > 0.002,
+                                            enabled: t >= .999,
                                             child: IgnorePointer(
                                               ignoring: t < 0.80,
                                               child: OverflowBox(

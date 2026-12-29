@@ -32,6 +32,7 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
         var deadline: Runnable? = null
         var detachModel: (() -> Unit)? = null
         var recoveredModel = false
+        var preparedLines = lines
     }
     private var current: Request? = null
     private val stopObservingModels = LyricsModelPreparation.observeReady { source ->
@@ -119,7 +120,7 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
                 finish(request, error = "UNSUPPORTED_LANGUAGE")
                 return
             }
-            beginTranslation(request, source)
+            beginTranslation(request, source, romanContext = source == "hi")
             return
         }
         val samples = LyricsLanguagePolicy.samples(lines)
@@ -137,11 +138,24 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
                              candidates: MutableList<List<LyricsLanguagePolicy.Candidate>>) {
         if (!isCurrent(request)) return
         if (index == samples.size) {
-            val selection = LyricsLanguagePolicy.select(candidates, TranslateLanguage.getAllLanguages().toSet())
+            val supported = TranslateLanguage.getAllLanguages().toSet()
+            val selection = LyricsLanguagePolicy.select(candidates, supported)
+            val romanSignal = RomanHindiLyrics.hasHindiSignal(request.lines)
+            val latinHindi = candidates.flatten().any {
+                it.tag.startsWith("hi-Latn", ignoreCase = true) && it.confidence >= .30f
+            }
+            // A Roman-Hindi song can be mislabeled English or ambiguous by
+            // language ID. Require corroborating Hindi words before correction.
+            if ("hi" in supported && romanSignal &&
+                (selection.language in setOf("hi", "en", null))) {
+                beginTranslation(request, "hi", romanContext = true)
+                return
+            }
             request.source = selection.language
             val error = selection.error
             if (error != null) finish(request, error = error)
-            else beginTranslation(request, selection.language ?: return finish(request, error = "UNKNOWN_LANGUAGE"))
+            else beginTranslation(request, selection.language ?: return finish(request, error = "UNKNOWN_LANGUAGE"),
+                romanContext = latinHindi || romanSignal)
             return
         }
         val identifier = request.identifier ?: return finish(request, error = "LANGUAGE_ID_FAILED")
@@ -159,12 +173,16 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
             .addOnFailureListener { finish(request, error = "LANGUAGE_ID_FAILED", exception = it) }
     }
 
-    private fun beginTranslation(request: Request, source: String) {
+    private fun beginTranslation(request: Request, source: String,
+                                 romanContext: Boolean = false) {
         if (!isCurrent(request)) return
         request.source = source
         if (source == TranslateLanguage.ENGLISH) {
             finish(request, mapOf("status" to "alreadyEnglish", "sourceLanguage" to source))
             return
+        }
+        if (source == "hi") {
+            request.preparedLines = request.lines.map { RomanHindiLyrics.prepare(it, romanContext) }
         }
         prepareModel(request, source)
     }
@@ -220,9 +238,16 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
                 "sourceLanguage" to (request.source ?: "")))
             return
         }
+        if (request.source == "hi" && request.preparedLines[index] == request.lines[index] &&
+            RomanHindiLyrics.clearlyEnglish(request.lines[index])) {
+            // Already-English inserts do not need a duplicated subtitle.
+            output.add(request.lines[index])
+            translateNext(request, index + 1, output)
+            return
+        }
         val translator = request.translator ?: return finish(request, error = "UNAVAILABLE")
         val task = try {
-            translator.translate(request.lines[index])
+            translator.translate(request.preparedLines[index])
         } catch (error: Exception) {
             return finish(request, error = "INFERENCE_FAILED", exception = error)
         }
@@ -231,7 +256,11 @@ class LyricsTranslationBridge(messenger: BinaryMessenger) {
                 if (!isCurrent(request)) return@addOnSuccessListener
                 if (translated.isBlank()) finish(request, error = "EMPTY")
                 else {
-                    output.add(translated)
+                    // Reject a partially reformatted Hindi echo instead of
+                    // showing it as English. The Dart layer drops unchanged text.
+                    output.add(if (request.source == "hi" &&
+                        RomanHindiLyrics.looksLikeRomanEcho(request.lines[index], translated))
+                        request.lines[index] else translated)
                     // Reduce needless player rebuilds: status at first line
                     // and each group of eight; no text crosses progress channel.
                     if (index == 0 || (index + 1) % 8 == 0) progress(request, "translating", index + 1)
