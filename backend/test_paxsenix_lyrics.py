@@ -1,6 +1,6 @@
 """Synthetic fixtures only; no network or live lyrics requests."""
 import unittest
-from paxsenix_lyrics import PaxLookup, _match_track, _timed_document
+from paxsenix_lyrics import PaxLookup, _match_track, _timed_document, _canvas_url
 
 class PaxLyricsTests(unittest.TestCase):
     def test_apple_recording_match(self):
@@ -17,6 +17,19 @@ class PaxLyricsTests(unittest.TestCase):
         self.assertEqual(_match_track({"tracks":{"items":[song]}},query),song["id"])
         song["artists"]=[{"name":"Another artist"}]
         self.assertIsNone(_match_track({"tracks":{"items":[song]}},query))
+
+    def test_musixmatch_numeric_id_and_duration(self):
+        query = PaxLookup(provider="musixmatch", title="Clouds", artist="Cloud artist", duration=172)
+        row = {"track_id":42,"track_name":"Clouds","artist_name":"Cloud artist","track_length":172}
+        self.assertEqual(_match_track({"data":[row]},query),"42")
+
+    def test_canvas_identity_and_host(self):
+        track = "abcdefghijklmnopqrstuv"
+        result = {"data":{"canvasesList":[{"trackUri":"spotify:track:"+track,"canvasUrl":"https://canvaz.scdn.co/synthetic.mp4"}]}}
+        self.assertEqual(_canvas_url(result,track),"https://canvaz.scdn.co/synthetic.mp4")
+        self.assertIsNone(_canvas_url(result,"zzzzzzzzzzzzzzzzzzzzzz"))
+        result["data"]["canvasesList"][0]["canvasUrl"]="https://example.org/synthetic.mp4"
+        self.assertIsNone(_canvas_url(result,track))
 
     def test_only_actual_timing(self):
         self.assertIsNone(_timed_document({"lyrics":"Synthetic line"}))

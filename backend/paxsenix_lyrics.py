@@ -55,27 +55,27 @@ def _match_track(payload, query):
         meta = row.get("attributes", row)
         if not isinstance(meta, dict):
             continue
-        title = meta.get("name") or meta.get("title") or meta.get("trackName")
+        title = meta.get("name") or meta.get("title") or meta.get("trackName") or meta.get("track_name")
         if _normal(title) != _normal(query.title):
             continue
-        artists = _names(meta.get("artistName") or meta.get("artists") or meta.get("artist"))
+        artists = _names(meta.get("artistName") or meta.get("artist_name") or meta.get("artists") or meta.get("artist"))
         expected = _normal(re.split(r",| & | feat\.? | featuring ", query.artist, maxsplit=1, flags=re.I)[0])
         if not expected or expected not in {_normal(n) for n in artists}:
             continue
-        album = meta.get("albumName") or meta.get("album")
+        album = meta.get("albumName") or meta.get("album_name") or meta.get("album")
         if isinstance(album, dict):
             album = album.get("name")
         if query.album and isinstance(album, str) and _normal(album) != _normal(query.album):
             continue
         length = meta.get("durationInMillis") or meta.get("duration_ms") or meta.get("durationMs")
         try:
-            seconds = float(length) / 1000 if length is not None else float(meta.get("duration", 0))
+            seconds = float(length) / 1000 if length is not None else float(meta.get("duration") or meta.get("track_length") or 0)
         except (TypeError, ValueError):
             continue
         if not 0 < seconds or abs(seconds - query.duration) > 2:
             continue
-        track_id = str(row.get("id") or meta.get("id") or row.get("trackId") or "")
-        pattern = r"[0-9]{1,20}" if query.provider == "apple" else r"[A-Za-z0-9]{22}"
+        track_id = str(row.get("id") or meta.get("id") or row.get("trackId") or meta.get("track_id") or "")
+        pattern = r"[0-9]{1,20}" if query.provider in ("apple", "musixmatch") else r"[A-Za-z0-9]{22}"
         if re.fullmatch(pattern, track_id):
             matches[track_id] = (abs(seconds - query.duration), track_id)
     if len(matches) != 1:
@@ -168,8 +168,17 @@ async def lyrics(request: Request):
     try:
         async def fetch():
             async with httpx.AsyncClient(headers={"Authorization": "Bearer " + key, "Accept": "application/json"}, timeout=3, follow_redirects=False, trust_env=False) as client:
+                match = "recording"
                 if query.provider == "musixmatch":
                     data = await _upstream(client, "/lyrics/musixmatch", {"t": query.title, "a": query.artist, "d": str(query.duration)}, ip)
+                    match = "query"
+                    if not _timed_document(data):
+                        catalog = await _upstream(client, "/musixmatch/search", {"q": query.title + " " + query.artist, "limit": 10}, ip)
+                        track_id = _match_track(catalog, query)
+                        if track_id is None:
+                            raise HTTPException(404, "No verified recording")
+                        data = await _upstream(client, "/musixmatch/tracks/" + track_id + "/lyrics", {}, ip)
+                        match = "recording"
                 else:
                     domain = "apple-music" if query.provider == "apple" else "spotify"
                     catalog = await _upstream(client, "/" + domain + "/search", {"q": query.title + " " + query.artist}, ip)
@@ -181,9 +190,59 @@ async def lyrics(request: Request):
                 document = _timed_document(data)
                 if not document:
                     raise HTTPException(404, "No synchronized lyrics")
-                return {"document": document, "match": "query" if query.provider == "musixmatch" else "recording"}
+                return {"document": document, "match": match}
         return await asyncio.wait_for(fetch(), timeout=3.5)
     except (asyncio.TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Lyrics lookup timed out") from None
     except httpx.HTTPError:
         raise HTTPException(502, "Lyrics provider unavailable") from None
+
+
+@router.post("/v1/artwork/paxsenix/canvas")
+async def canvas(request: Request):
+    key = os.environ.get("PAXSENIX_API_KEY", "").strip()
+    if not key:
+        raise HTTPException(503, "Canvas provider not configured")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 4096:
+            raise HTTPException(413, "Request too large")
+    try:
+        query = PaxLookup.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Invalid Canvas query") from None
+    if query.provider != "spotify":
+        raise HTTPException(422, "Invalid Canvas provider")
+    ip = request.client.host if request.client else ""
+    async def fetch():
+        async with httpx.AsyncClient(headers={"Authorization": "Bearer " + key, "Accept": "application/json"}, timeout=3, follow_redirects=False, trust_env=False) as client:
+            catalog = await _upstream(client, "/spotify/search", {"q": query.title + " " + query.artist}, ip)
+            track_id = _match_track(catalog, query)
+            if track_id is None:
+                raise HTTPException(404, "No verified recording")
+            data = await _upstream(client, "/spotify/canvas", {"id": track_id}, ip)
+            url = _canvas_url(data, track_id)
+            if not url:
+                raise HTTPException(404, "No matching Canvas")
+            return {"canvasUrl": url, "trackUri": "spotify:track:" + track_id}
+    try:
+        return await asyncio.wait_for(fetch(), timeout=4)
+    except (asyncio.TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, "Canvas lookup timed out") from None
+    except httpx.HTTPError:
+        raise HTTPException(502, "Canvas provider unavailable") from None
+
+def _canvas_url(payload, track_id):
+    from urllib.parse import urlsplit
+    for row in _walk(payload):
+        url = row.get("canvasUrl")
+        if row.get("trackUri") != "spotify:track:" + track_id or not isinstance(url, str):
+            continue
+        try:
+            uri = urlsplit(url)
+            if uri.scheme == "https" and uri.hostname == "canvaz.scdn.co" and uri.port in (None, 443) and not uri.username and uri.path.endswith(".mp4"):
+                return url
+        except ValueError:
+            continue
+    return None
