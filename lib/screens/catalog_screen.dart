@@ -7,12 +7,17 @@ import '../services/app_preferences.dart';
 import '../services/download_service.dart';
 import '../widgets/page_cover_art.dart';
 import '../services/player_manager.dart';
+import '../services/player_sheet_controller.dart';
+import 'player_screen.dart';
 import '../services/youtube_api_service.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/home_recommendations.dart';
 
 class CatalogScreen extends StatefulWidget {
-  const CatalogScreen({super.key, required this.entry, this.seed, this.initialPage});
+  const CatalogScreen({super.key, required this.entry, this.seed, this.initialPage,
+    this.playSelectionForTesting});
+  @visibleForTesting
+  final void Function(Song song, bool wholeCollection)? playSelectionForTesting;
   final CatalogPage? initialPage;
   final CatalogEntry entry;
   final Song? seed;
@@ -214,11 +219,19 @@ class _CatalogScreenState extends State<CatalogScreen> {
             );
           }
           void play(Song song, {bool wholeCollection = false}) {
-            player.playSong(song, queue: wholeCollection ? tracks : null,
-              queueTitle: entry.name,
-              origin: PlaybackOrigin(artist ? OriginType.artist : OriginType.album,
-                  entry.id, name: entry.name));
-            Navigator.of(context).popUntil((route) => route.settings.name != 'soulstream/catalog');
+            final testPlay = widget.playSelectionForTesting;
+            if (testPlay != null) {
+              testPlay(song, wholeCollection);
+            } else {
+              player.playSong(song, queue: wholeCollection ? tracks : null,
+                queueTitle: entry.name,
+                origin: PlaybackOrigin(artist ? OriginType.artist : OriginType.album,
+                    entry.id, name: entry.name));
+            }
+            // Present Now Playing above the catalog; never discard its route.
+            PlayerSheetController.instance.openOrPush(
+              context, (_) => const PlayerScreen(),
+            );
           }
           final prefs = AppPreferences.instance;
           return ListenableBuilder(

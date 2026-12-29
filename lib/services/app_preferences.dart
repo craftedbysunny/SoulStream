@@ -131,7 +131,7 @@ class AppPreferences extends ChangeNotifier {
   bool _preferMusicOnlyVersion = true;
   bool get preferMusicOnlyVersion => _preferMusicOnlyVersion;
 
-  bool _preferOriginalRecordings = false;
+  bool _preferOriginalRecordings = true;
   bool get preferOriginalRecordings => _preferOriginalRecordings;
 
   bool _hideRecents = false;
@@ -192,7 +192,7 @@ class AppPreferences extends ChangeNotifier {
       _preferMusicOnlyVersion =
           prefs.getBool(_preferMusicOnlyVersionKey) ?? true;
       _preferOriginalRecordings =
-          prefs.getBool(_preferOriginalRecordingsKey) ?? false;
+          prefs.getBool(_preferOriginalRecordingsKey) ?? true;
       _hideRecents = prefs.getBool(_hideRecentsKey) ?? false;
       _hideVideosFromHome = prefs.getBool(_hideVideosFromHomeKey) ?? true;
       _hideTopPicks = prefs.getBool(_hideTopPicksKey) ?? false;

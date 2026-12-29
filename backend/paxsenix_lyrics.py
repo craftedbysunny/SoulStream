@@ -49,8 +49,9 @@ def _walk(node, depth=0):
         for child in node[:100]:
             yield from _walk(child, depth + 1)
 
-def _match_track(payload, query):
+def _match_track(payload, query, *, canvas=False):
     matches = {}
+    album_matches = {}
     for row in _walk(payload):
         meta = row.get("attributes", row)
         if not isinstance(meta, dict):
@@ -59,13 +60,16 @@ def _match_track(payload, query):
         if _normal(title) != _normal(query.title):
             continue
         artists = _names(meta.get("artistName") or meta.get("artist_name") or meta.get("artists") or meta.get("artist"))
-        expected = _normal(re.split(r",| & | feat\.? | featuring ", query.artist, maxsplit=1, flags=re.I)[0])
+        expected = _normal(query.artist if canvas else
+                           re.split(r",| & | feat\.? | featuring ", query.artist, maxsplit=1, flags=re.I)[0])
         if not expected or expected not in {_normal(n) for n in artists}:
             continue
         album = meta.get("albumName") or meta.get("album_name") or meta.get("album")
         if isinstance(album, dict):
             album = album.get("name")
-        if query.album and isinstance(album, str) and _normal(album) != _normal(query.album):
+        album_matches_query = bool(query.album and isinstance(album, str) and
+                                   _normal(album) == _normal(query.album))
+        if not canvas and query.album and isinstance(album, str) and not album_matches_query:
             continue
         length = meta.get("durationInMillis") or meta.get("duration_ms") or meta.get("durationMs")
         try:
@@ -78,6 +82,13 @@ def _match_track(payload, query):
         pattern = r"[0-9]{1,20}" if query.provider in ("apple", "musixmatch") else r"[A-Za-z0-9]{22}"
         if re.fullmatch(pattern, track_id):
             matches[track_id] = (abs(seconds - query.duration), track_id)
+            if album_matches_query:
+                album_matches[track_id] = matches[track_id]
+    # Cross-catalog releases sometimes have different album labels. Canvas may
+    # use a single exact title, artist and duration match; a matching album
+    # takes precedence and ambiguity is never resolved by guessing.
+    if canvas and album_matches:
+        matches = album_matches
     if len(matches) != 1:
         return None
     return next(iter(matches))
@@ -218,7 +229,7 @@ async def canvas(request: Request):
     async def fetch():
         async with httpx.AsyncClient(headers={"Authorization": "Bearer " + key, "Accept": "application/json"}, timeout=3, follow_redirects=False, trust_env=False) as client:
             catalog = await _upstream(client, "/spotify/search", {"q": query.title + " " + query.artist}, ip)
-            track_id = _match_track(catalog, query)
+            track_id = _match_track(catalog, query, canvas=True)
             if track_id is None:
                 raise HTTPException(404, "No verified recording")
             data = await _upstream(client, "/spotify/canvas", {"id": track_id}, ip)

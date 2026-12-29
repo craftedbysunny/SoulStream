@@ -50,4 +50,28 @@ void main() {
     expect(await SpotifyCanvasService.lookup(client,song,song.duration),isNotNull);
     client.close();
   });
+
+  test('Canvas uses verified artist credits instead of uploader metadata', () async {
+    final client = MockClient((request) async {
+      expect(jsonDecode(request.body)['artist'], 'Verified artist');
+      return http.Response('', 404);
+    });
+    const song = Song(id:'demo',title:'Synthetic song',artist:'Uploader',
+      artistIsUploader:true, artistCredits:[RecordingArtistCredit(name:'Verified artist')],
+      album:'Synthetic album',imageUrl:'',audioUrl:'',duration:Duration(seconds:120));
+    expect(await SpotifyCanvasService.lookup(client,song,song.duration),isNull);
+    client.close();
+  });
+
+  test('Canvas backs off on quota and transient errors, not missing tracks', () async {
+    const song = Song(id:'demo',title:'Synthetic song',artist:'Synthetic artist',
+      album:'Synthetic album',imageUrl:'',audioUrl:'',duration:Duration(seconds:120));
+    for (final result in [(429, 60), (503, 15), (404, 0)]) {
+      final client = MockClient((_) async => http.Response('', result.$1));
+      final lookup = await SpotifyCanvasService.lookupDetailed(client, song, song.duration);
+      expect(lookup.uri, isNull);
+      expect(lookup.retryAfter?.inSeconds ?? 0, result.$2);
+      client.close();
+    }
+  });
 }

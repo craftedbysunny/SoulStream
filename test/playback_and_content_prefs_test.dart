@@ -376,6 +376,7 @@ void main() {
       expect(prefs.eqTrebleDb, 0.0);
       expect(prefs.eqBalance, 0.0);
       expect(prefs.preferMusicOnlyVersion, isTrue);
+      expect(prefs.preferOriginalRecordings, isTrue);
       expect(prefs.hideRecents, isFalse);
       expect(prefs.hideVideosFromHome, isTrue);
       expect(prefs.hideTopPicks, isFalse);
@@ -386,6 +387,7 @@ void main() {
       await prefs.setOutputPrecision('float32');
       await prefs.setSquareVideoThumbnails(true);
       await prefs.setPreferMusicOnlyVersion(false);
+      await prefs.setPreferOriginalRecordings(false);
       await prefs.setHideVideosFromHome(false);
 
       await prefs.init();
@@ -394,6 +396,7 @@ void main() {
       expect(prefs.outputPrecision, 'float32');
       expect(prefs.squareVideoThumbnails, isTrue);
       expect(prefs.preferMusicOnlyVersion, isFalse);
+      expect(prefs.preferOriginalRecordings, isFalse);
       expect(prefs.hideVideosFromHome, isFalse);
     });
 

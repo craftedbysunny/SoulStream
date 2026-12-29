@@ -23,6 +23,16 @@ class PaxLyricsTests(unittest.TestCase):
         row = {"track_id":42,"track_name":"Clouds","artist_name":"Cloud artist","track_length":172}
         self.assertEqual(_match_track({"data":[row]},query),"42")
 
+    def test_canvas_cross_catalog_album_match_remains_unambiguous(self):
+        query = PaxLookup(provider="spotify", title="Clouds", artist="A & B", album="Sky", duration=172)
+        song = {"id":"abcdefghijklmnopqrstuv","name":"Clouds","artists":[{"name":"A & B"}],"duration_ms":172000,"album":{"name":"Other release"}}
+        self.assertEqual(_match_track({"tracks":{"items":[song]}},query,canvas=True),song["id"])
+        other = dict(song, id="zzzzzzzzzzzzzzzzzzzzzz")
+        self.assertIsNone(_match_track({"data":[song,other]},query,canvas=True))
+        other["album"] = {"name":"Sky"}
+        self.assertEqual(_match_track({"data":[song,other]},query,canvas=True),other["id"])
+        self.assertIsNone(_match_track({"data":[dict(song,artists=[{"name":"A"}])]},query,canvas=True))
+
     def test_canvas_identity_and_host(self):
         track = "abcdefghijklmnopqrstuv"
         result = {"data":{"canvasesList":[{"trackUri":"spotify:track:"+track,"canvasUrl":"https://canvaz.scdn.co/synthetic.mp4"}]}}

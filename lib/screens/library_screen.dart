@@ -15,6 +15,8 @@ import '../services/analytics_events.dart';
 import '../services/analytics_runtime.dart';
 import '../services/local_audio_service.dart';
 import '../services/player_manager.dart';
+import '../services/player_sheet_controller.dart';
+import 'player_screen.dart';
 import '../services/scrobble_service.dart';
 import '../services/usage_tracker.dart';
 import '../services/listening_insights.dart';
@@ -524,7 +526,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               AppHaptics().tabTap();
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => const _LikedSongsScreen(),
+                                  builder: (_) => const LikedSongsScreen(),
                                 ),
                               );
                             },
@@ -1055,14 +1057,19 @@ class _SquareActionCard extends StatelessWidget {
   }
 }
 
-class _LikedSongsScreen extends StatefulWidget {
-  const _LikedSongsScreen();
+class LikedSongsScreen extends StatefulWidget {
+  const LikedSongsScreen({super.key, this.songsForTesting, this.playForTesting});
+
+  @visibleForTesting
+  final List<Song>? songsForTesting;
+  @visibleForTesting
+  final ValueChanged<Song>? playForTesting;
 
   @override
-  State<_LikedSongsScreen> createState() => _LikedSongsScreenState();
+  State<LikedSongsScreen> createState() => _LikedSongsScreenState();
 }
 
-class _LikedSongsScreenState extends State<_LikedSongsScreen> {
+class _LikedSongsScreenState extends State<LikedSongsScreen> {
   @override
   void initState() {
     super.initState();
@@ -1084,7 +1091,7 @@ class _LikedSongsScreenState extends State<_LikedSongsScreen> {
       body: ListenableBuilder(
         listenable: Listenable.merge([playerManager, auth]),
         builder: (context, _) {
-          final songs = playerManager.favorites
+          final songs = (widget.songsForTesting ?? playerManager.favorites)
               .where((song) => song.isYouTubeMusic || song.isLocalDevice)
               .toList(growable: false);
           return RefreshIndicator(
@@ -1094,7 +1101,11 @@ class _LikedSongsScreenState extends State<_LikedSongsScreen> {
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: songs.length + 1,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 160),
+              // The floating mini player occupies 70dp above an 80dp dock.
+              // Reserve its full footprint plus the device navigation inset.
+              padding: EdgeInsets.fromLTRB(
+                12, 8, 12, 170 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return Column(
@@ -1130,8 +1141,17 @@ class _LikedSongsScreenState extends State<_LikedSongsScreen> {
                   song: song,
                   playerManager: playerManager,
                   showPlayingIndicator: false,
-                  onPlay: () => playerManager.playSong(song,
-                      queue: songs, queueTitle: 'Liked Songs'),
+                  onPlay: () {
+                    final testPlay = widget.playForTesting;
+                    if (testPlay != null) {
+                      testPlay(song);
+                    } else {
+                      playerManager.playSong(song, queue: songs, queueTitle: 'Liked Songs');
+                    }
+                    PlayerSheetController.instance.openOrPush(
+                      context, (_) => const PlayerScreen(),
+                    );
+                  },
                 );
               },
             ),
@@ -1265,10 +1285,12 @@ class PlaylistDetailScreen extends StatelessWidget {
             .toList();
 
         void play(Song song) {
-          Navigator.pop(context);
           playerManager.playSong(song,
               queue: tracks, queueTitle: pl.name,
               origin: PlaybackOrigin(OriginType.playlist, pl.id));
+          PlayerSheetController.instance.openOrPush(
+            context, (_) => const PlayerScreen(),
+          );
         }
         final wideCover = prefs.fullScreenPageArtwork;
         return Scaffold(
