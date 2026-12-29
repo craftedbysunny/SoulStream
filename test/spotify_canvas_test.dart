@@ -45,6 +45,19 @@ void main() {
     expect(SpotifyCanvasService.parseResponse({...result,'trackUri':'spotify:artist:abcdefghijklmnopqrstuv'}),isNull);
   });
 
+  test('v330 backend remains the first source, new providers only on miss', () async {
+    int calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      expect(request.url.path,'/v1/artwork/paxsenix/canvas');
+      return response({'canvasUrl':'https://canvaz.scdn.co/v330.mp4',
+        'trackUri':'spotify:track:abcdefghijklmnopqrstuv'});
+    });
+    expect((await SpotifyCanvasService.lookup(client,song,song.duration))?.path,'/v330.mp4');
+    expect(calls,1);
+    client.close();
+  });
+
   test('Apple misses, Tidal rejects incorrect artist and edition, then returns a matching cover', () async {
     final calls = <String>[];
     final client = MockClient((request) async {
@@ -58,9 +71,9 @@ void main() {
       ]}});
       fail('Unexpected provider request: '+request.url.host);
     });
-    expect((await SpotifyCanvasService.lookup(client,song,song.duration)).toString(),tidalUrl);
+    expect((await SpotifyCanvasService.lookup(client,song,song.duration,includeLegacy:false)).toString(),tidalUrl);
     expect(calls,['music.apple.com','api.tidal.com']);
-    expect((await SpotifyCanvasService.lookup(client,song,song.duration)).toString(),tidalUrl);
+    expect((await SpotifyCanvasService.lookup(client,song,song.duration,includeLegacy:false)).toString(),tidalUrl);
     expect(calls.length,2);
     client.close();
   });
@@ -84,7 +97,7 @@ void main() {
       }
       fail('Unexpected source');
     });
-    final clip = await SpotifyCanvasService.lookupClip(client,song,song.duration);
+    final clip = await SpotifyCanvasService.lookupClip(client,song,song.duration,includeLegacy:false);
     expect(clip?.uri.path,'/test.m3u8');
     expect(clip?.alternate?.path,'/alternate.m3u8');
     client.close();
@@ -102,7 +115,7 @@ void main() {
       expect(request.url.host, anyOf('music.apple.com','api.tidal.com'));
       return http.Response('',404);
     });
-    expect((await SpotifyCanvasService.lookup(client,song,song.duration))?.path,'/yes.mp4');
+    expect((await SpotifyCanvasService.lookup(client,song,song.duration,includeLegacy:false))?.path,'/yes.mp4');
     client.close();
   });
 
@@ -126,7 +139,7 @@ void main() {
       return http.Response('',404);
     });
     final clip = await SpotifyCanvasService.lookupClip(client,song,song.duration,
-      spotifySession: () async => (bearer:'fixture-session',clientToken:'fixture-client'));
+      includeLegacy:false, spotifySession: () async => (bearer:'fixture-session',clientToken:'fixture-client'));
     expect(clip?.uri.path,'/fixture.mp4');
     client.close();
   });

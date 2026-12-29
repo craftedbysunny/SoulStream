@@ -93,19 +93,25 @@ class _SpotifyCanvasCoverState extends State<SpotifyCanvasCover>
   }
 
   Future<void> _load(int revision) async {
-    final client = http.Client();
-    _client = client;
-    final clip = await SpotifyCanvasService.lookupClip(
-      client, widget.song, widget.duration,
-      isActive: () => mounted && _active && revision == _revision,
-    );
-    if (!mounted || revision != _revision) return;
-    client.close();
-    _client = null;
-    if (clip == null) return;
-    for (final uri in [clip.uri, if (clip.alternate != null) clip.alternate!]) {
+    final attempted = <Uri>{};
+    // Preserve existing resolver first; a broken video URL must not prevent a
+    // good result from the added catalogs.
+    for (final includeLegacy in [true, false]) {
       if (!mounted || revision != _revision) return;
-      if (await _openVideo(uri, revision)) return;
+      final client = http.Client();
+      _client = client;
+      final clip = await SpotifyCanvasService.lookupClip(
+        client, widget.song, widget.duration, includeLegacy: includeLegacy,
+        isActive: () => mounted && _active && revision == _revision,
+      );
+      if (!mounted || revision != _revision) return;
+      client.close();
+      _client = null;
+      if (clip == null) return;
+      for (final uri in [clip.uri, if (clip.alternate != null) clip.alternate!]) {
+        if (!mounted || revision != _revision) return;
+        if (attempted.add(uri) && await _openVideo(uri, revision)) return;
+      }
     }
   }
 

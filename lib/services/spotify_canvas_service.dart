@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/song.dart';
 import 'spotify_cookie_service.dart';
+import 'legacy_spotify_canvas_service.dart';
 
 /// A video result from a catalog matched to the current recording.
 class CanvasClip {
@@ -326,16 +327,28 @@ class SpotifyCanvasService {
   }
 
   static Future<CanvasClip?> lookupClip(http.Client client, Song song,
-      Duration duration, {bool Function()? isActive,
+      Duration duration, {bool Function()? isActive, bool includeLegacy = true,
       Future<({String bearer, String? clientToken})?> Function()? spotifySession}) async {
     bool active() => isActive?.call() ?? true;
     if (!active() || song.isLiveRadio || song.isAsset ||
         (song.isLocalDevice && song.downloadVideoId.isEmpty && song.youtubeVideoId.isEmpty) ||
         _key(song.title).isEmpty || song.displayArtistCredits.isEmpty) return null;
-    final key = [song.id, _key(song.title), _key(song.displayArtist), _key(song.album)].join('|');
+    final key = [includeLegacy, song.id, _key(song.title), _key(song.displayArtist), _key(song.album)].join('|');
     final now = DateTime.now();
     final cached = _cache[key];
     if (cached != null && now.isBefore(cached.until)) return cached.clip;
+    // First preserve the v330 backend's known working recordings. The
+    // independent catalogs only run when it has no matched playable clip.
+    if (includeLegacy) {
+      final result = await LegacySpotifyCanvasService.lookupDetailed(client, song, duration);
+      if (!active()) return null;
+      if (result.uri != null) {
+        final clip = CanvasClip(result.uri!);
+        if (_cache.length >= 64) _cache.remove(_cache.keys.first);
+        _cache[key] = (clip:clip, until:now.add(const Duration(minutes:10)));
+        return clip;
+      }
+    }
     // Independent sources: catalog motion artwork, video covers, community
     // index and the listener's own Spotify session. A miss never blocks audio.
     for (final provider in <Future<CanvasClip?> Function(http.Client, Song)>[
@@ -362,6 +375,7 @@ class SpotifyCanvasService {
     return null;
   }
 
-  static Future<Uri?> lookup(http.Client client, Song song, Duration duration) async =>
-      (await lookupClip(client,song,duration))?.uri;
+  static Future<Uri?> lookup(http.Client client, Song song, Duration duration,
+      {bool includeLegacy = true}) async =>
+      (await lookupClip(client,song,duration,includeLegacy:includeLegacy))?.uri;
 }
